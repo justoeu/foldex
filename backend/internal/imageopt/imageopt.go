@@ -19,7 +19,6 @@ import (
 	// Register decoders so image.Decode dispatches by sniffed format.
 	_ "golang.org/x/image/webp"
 	_ "image/gif"
-	_ "image/png"
 )
 
 // ErrUnsupportedFormat is returned when the bytes don't sniff to one of the
@@ -47,9 +46,10 @@ const (
 var ErrTooLarge = errors.New("imageopt: image dimensions exceed limit")
 
 // AllowedUploadMIMEs is the single closed whitelist of MIME types accepted for
-// user uploads and Optimize. SVG is intentionally excluded (executable script).
-// Handlers (links.ScreenshotHandler, notes.ImageHandler) import this map —
-// do not fork another copy.
+// user uploads. SVG is intentionally excluded (executable script). ICO is not
+// listed either: Optimize unwraps a container before this check, and uploads
+// must not start accepting image/x-icon. Handlers (links.ScreenshotHandler,
+// notes.ImageHandler) import this map — do not fork another copy.
 var AllowedUploadMIMEs = map[string]string{
 	"image/png":  "png",
 	jpegMIME:     "jpg",
@@ -82,6 +82,17 @@ type Result struct {
 func Optimize(data []byte, opts Options) (Result, error) {
 	if len(data) == 0 {
 		return Result{}, fmt.Errorf("%w: empty input", ErrUnsupportedFormat)
+	}
+
+	// ICO is a container, not an upload MIME (image/x-icon stays out of
+	// AllowedUploadMIMEs). Favicons are accepted only here: the first embedded
+	// PNG or DIB that decodes is what gets re-encoded, and the container is not stored.
+	if sniffICO(data) {
+		payload, err := firstICOPayload(data)
+		if err != nil {
+			return Result{}, err
+		}
+		data = payload
 	}
 
 	mime := http.DetectContentType(data)
