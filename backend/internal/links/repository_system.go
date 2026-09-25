@@ -132,19 +132,7 @@ func (r *Repository) SystemUpdatePreviewIfUnchanged(ctx context.Context, id int6
 	if !status.Valid() {
 		return false, fmt.Errorf("invalid conditional preview status %q", status)
 	}
-	ct, err := r.pool.Exec(ctx, `
-		UPDATE link
-		SET preview_status = $1,
-		    favicon_url    = COALESCE($2, favicon_url),
-		    og_image_url   = COALESCE(NULLIF(og_image_url, ''), $3),
-		    description    = COALESCE($4, description),
-		    preview_error  = $5,
-		    updated_at     = now()
-		WHERE id = $6
-		  AND updated_at = $7
-		  AND preview_generation = $8
-		  AND preview_status = 'pending'
-	`, status, patch.Favicon, patch.OGImage, patch.Description, patch.Error, id, expectedUpdatedAt, expectedGeneration)
+	ct, err := r.pool.Exec(ctx, systemUpdatePreviewIfUnchangedSQL(), status, patch.Favicon, patch.OGImage, patch.Description, patch.Error, id, expectedUpdatedAt, expectedGeneration)
 	if err != nil {
 		return false, fmt.Errorf("conditionally update preview: %w", err)
 	}
@@ -280,18 +268,76 @@ type PreviewWork struct {
 	ID            int64
 	URL           string
 	OGImageURL    *string
+	FaviconURL    *string
 	PreviewStatus PreviewStatus
 	UpdatedAt     time.Time
 	Generation    int64
 }
 
+// systemUpdatePreviewIfUnchangedSQL replaces an http(s) image with the local
+// path the worker stored, or NULL when that download failed. A value that
+// already starts with /api/files/ stays: for the cover that is the manual
+// upload, and for the favicon it is what remains when this pass stored nothing.
+// A new /api/files favicon still wins, so a previous local favicon can be deleted
+// after the row publishes. COALESCE of the old non-empty column kept the remote URL.
+func systemUpdatePreviewIfUnchangedSQL() string {
+	return `
+		UPDATE link
+		SET preview_status = $1,
+		    favicon_url = CASE
+		        WHEN $2::text LIKE '/api/files/%' THEN $2
+		        WHEN favicon_url LIKE '/api/files/%' THEN favicon_url
+		        ELSE NULL
+		    END,
+		    og_image_url = CASE
+		        WHEN og_image_url LIKE '/api/files/%' THEN og_image_url
+		        WHEN $3::text LIKE '/api/files/%' THEN $3
+		        ELSE NULL
+		    END,
+		    description    = COALESCE($4, description),
+		    preview_error  = $5,
+		    updated_at     = now()
+		WHERE id = $6
+		  AND updated_at = $7
+		  AND preview_generation = $8
+		  AND preview_status = 'pending'
+	`
+}
+
+// systemPendRemotePreviewsSQL marks a bounded batch of rows whose cover or
+// favicon is still an absolute http(s) URL. Rows that are already local or
+// empty, and rows already pending, are not touched. The same recovery limit
+// the worker uses for the pending read is the LIMIT here.
+func systemPendRemotePreviewsSQL() string {
+	return `
+		UPDATE link
+		SET preview_status = 'pending',
+		    preview_error = NULL,
+		    preview_generation = preview_generation + 1,
+		    updated_at = now()
+		WHERE id IN (
+			SELECT id
+			FROM link
+			WHERE preview_status <> 'pending'
+			  AND (
+			        og_image_url LIKE 'http://%'
+			     OR og_image_url LIKE 'https://%'
+			     OR favicon_url LIKE 'http://%'
+			     OR favicon_url LIKE 'https://%'
+			  )
+			ORDER BY id
+			LIMIT $1
+		)
+	`
+}
+
 func (r *Repository) SystemGetPreview(ctx context.Context, id int64) (PreviewWork, error) {
 	var work PreviewWork
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, url, og_image_url, preview_status, updated_at, preview_generation
+		SELECT id, url, og_image_url, favicon_url, preview_status, updated_at, preview_generation
 		FROM link
 		WHERE id = $1
-	`, id).Scan(&work.ID, &work.URL, &work.OGImageURL, &work.PreviewStatus, &work.UpdatedAt, &work.Generation)
+	`, id).Scan(&work.ID, &work.URL, &work.OGImageURL, &work.FaviconURL, &work.PreviewStatus, &work.UpdatedAt, &work.Generation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PreviewWork{}, domainerr.ErrNotFound
 	}
@@ -314,7 +360,7 @@ func (r *Repository) SystemGetPreview(ctx context.Context, id int64) (PreviewWor
 // requeueing pending work does not hydrate each link separately.
 func (r *Repository) SystemPendingPreviews(ctx context.Context, limit int) ([]PreviewWork, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, url, og_image_url, preview_status, updated_at, preview_generation
+		SELECT id, url, og_image_url, favicon_url, preview_status, updated_at, preview_generation
 		FROM link
 		WHERE preview_status = 'pending'
 		ORDER BY id ASC
@@ -327,7 +373,7 @@ func (r *Repository) SystemPendingPreviews(ctx context.Context, limit int) ([]Pr
 	previews := make([]PreviewWork, 0)
 	for rows.Next() {
 		var work PreviewWork
-		if err := rows.Scan(&work.ID, &work.URL, &work.OGImageURL, &work.PreviewStatus, &work.UpdatedAt, &work.Generation); err != nil {
+		if err := rows.Scan(&work.ID, &work.URL, &work.OGImageURL, &work.FaviconURL, &work.PreviewStatus, &work.UpdatedAt, &work.Generation); err != nil {
 			return nil, fmt.Errorf("system scan pending preview: %w", err)
 		}
 		previews = append(previews, work)
@@ -336,6 +382,19 @@ func (r *Repository) SystemPendingPreviews(ctx context.Context, limit int) ([]Pr
 		return nil, fmt.Errorf("system list pending previews: %w", err)
 	}
 	return previews, nil
+}
+
+// SystemPendRemotePreviews moves one bounded batch of links that still store
+// an absolute image or favicon URL back to pending, so the existing recovery
+// loop can mirror them. It does not scan without a limit.
+func (r *Repository) SystemPendRemotePreviews(ctx context.Context, limit int) error {
+	if limit <= 0 {
+		return nil
+	}
+	if _, err := r.pool.Exec(ctx, systemPendRemotePreviewsSQL(), limit); err != nil {
+		return fmt.Errorf("pend remote preview images: %w", err)
+	}
+	return nil
 }
 
 // SystemUpdateOGImage is the preview worker's screenshot-fallback writer. It

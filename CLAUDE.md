@@ -120,6 +120,7 @@ Uma linha = uma regra. O **porquê**, a consequência observada e o detalhe est�
 - **Preview SSRF is strict by default; metadata and RFC6598 remain blocked after an explicit intranet opt-out** → [INV-079](docs/INVARIANTS.md#inv-079) | guard: `TestSafeTransportRequiresExplicitIntranetOptOut`
 - **SSRF dialer is checked twice** → [INV-080](docs/INVARIANTS.md#inv-080)
 - **Screenshot is a FALLBACK, never default** → [INV-083](docs/INVARIANTS.md#inv-083)
+- **Preview cover and favicon are stored bytes; persisted URLs are `/api/files/…` or empty** → [INV-188](docs/INVARIANTS.md#inv-188)
 - **Every screenshot capture gets a fresh Chromium BrowserContext and a per-capture strict local proxy** → [INV-084](docs/INVARIANTS.md#inv-084)
 - **Manual screenshot endpoint applies the same SSRF gate** → [INV-085](docs/INVARIANTS.md#inv-085)
 - **Screenshot resource budgets are fail-closed** → [INV-086](docs/INVARIANTS.md#inv-086)

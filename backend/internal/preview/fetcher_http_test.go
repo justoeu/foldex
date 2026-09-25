@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -64,6 +65,23 @@ func TestFetcher_Fetch_HTTPError(t *testing.T) {
 	f := NewFetcher(time.Second)
 	_, err := f.Fetch(context.Background(), srv.URL)
 	require.Error(t, err)
+}
+
+func TestFetcher_GetImage_RejectsNonHTTPAndOversizedBodies(t *testing.T) {
+	f := NewFetcher(time.Second)
+	_, err := f.GetImage(context.Background(), "file:///etc/passwd")
+	require.Error(t, err)
+
+	t.Setenv("PREVIEW_STRICT_SSRF", "0")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(bytes.Repeat([]byte("x"), maxPreviewImageBytes+1))
+	}))
+	t.Cleanup(srv.Close)
+	f = NewFetcher(5 * time.Second)
+	_, err = f.GetImage(context.Background(), srv.URL)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "size cap")
 }
 
 func TestFetcher_Fetch_RejectsNonHTTP(t *testing.T) {

@@ -448,7 +448,7 @@ Cloud metadata and RFC6598 shared address space (`100.64.0.0/10`) are always blo
 <a id="inv-083"></a>
 ### INV-083 — Screenshot is a FALLBACK, never default.
 
-`preview.Worker.maybeScreenshot` runs only when **all** of: (a) HTML fetch returned empty `og:image`, (b) link still has no `og_image_url`, (c) `preview.IsPublicURL(url)` is true, (d) worker was wired with `WithScreenshotFallback(sc, up)`. Decode-bomb errors abort the fallback (don't write raw PNG to RustFS). Detail: ADR-16.
+`preview.Worker.maybeScreenshot` runs only when **all** of: (a) the page's `og:image` is missing **or its bytes could not be stored**, (b) the link still has no local `og_image_url`, (c) `preview.IsPublicURL(url)` is true, (d) worker was wired with `WithScreenshotFallback(sc, up)`. A remote URL left in the column is not "has an image" — it is cleared before the fallback, so the screenshot CAS still sees an empty cover. Decode-bomb errors abort the fallback (don't write raw PNG to RustFS). Detail: ADR-16. See INV-188.
 
 <a id="inv-084"></a>
 ### INV-084 — Every screenshot capture gets a fresh Chromium BrowserContext and a per-capture strict local proxy.
@@ -1431,3 +1431,8 @@ porta para os mesmos bytes é superfície sem capacidade nova. A regra de posse
 (`backupstatus.mayDownload`) vive no handler como SEGUNDA camada — hoje inalcançável para um
 não-owner, e é justamente por isso que ela tem teste próprio: reachability é configuração, a
 regra tem que valer sozinha.
+
+<a id="inv-188"></a>
+### INV-188 — Preview covers and favicons are stored bytes; the row never keeps an http(s) image URL.
+
+The preview worker is the only background writer of `og_image_url` and `favicon_url`. It downloads the URLs the HTML fetch resolved, using the same `preview.Fetcher` client (SSRF dialer, no second `http.Client`), reads at most 5 MiB, re-encodes with `imageopt.OptimizeForStore`, and stores through `linkimage.Store` under `images/` (cover) and `favicons/` (icon). What is persisted is `/api/files/…` or empty. `COALESCE(NULLIF(og_image_url, ''), $3)` is the trap: a remote value already in the column is non-empty, so the local path is ignored and the hotlink survives. The conditional update therefore keeps a value that already starts with `/api/files/` (a manual cover wins), writes a new `/api/files/` path over `http://` or `https://`, and otherwise sets NULL. A failed favicon download leaves the column empty unless a local favicon is already there; there is no screenshot in place of a favicon. A failed cover download does not keep the remote URL and falls through to the existing public-host screenshot. The previous local object — including a `favicons/` key, which `LocalKey` accepts — is deleted only after that publication succeeds. A previous remote URL is not an object key and is not deleted. Rows that still hold `http://` or `https://` in either column are marked `pending` in a batch capped by the same recovery limit the worker already uses; the existing requeue loop enqueues them. Rows whose cover and favicon are already local or empty are not re-pended.

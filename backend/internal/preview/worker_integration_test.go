@@ -42,14 +42,20 @@ func TestMain(m *testing.M) {
 
 func TestWorker_ProcessesEnqueuedJob(t *testing.T) {
 	t.Setenv("PREVIEW_STRICT_SSRF", "0")
-	// Fake target page
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		_, _ = io.WriteString(w, `<html><head>
+	png := testPNG(t)
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cover.png", "/fav.ico":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png)
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head>
             <title>Hello Foldex</title>
-            <meta property="og:image" content="`+fmt.Sprintf("%s/cover.png", "http://example")+`">
+            <meta property="og:image" content="/cover.png">
             <link rel="icon" href="/fav.ico">
         </head></html>`)
+		}
 	}))
 	defer target.Close()
 
@@ -58,6 +64,9 @@ func TestWorker_ProcessesEnqueuedJob(t *testing.T) {
 	uid := testdb.SeedUser(t, pool, "owner@test.local", "admin")
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	w := NewWorker(pool, 1, 3*time.Second, logger)
+	uploader := &memUploader{}
+	w.uploader = uploader
+	trustPreviewTestServer(t, w, target)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	w.Start(ctx)
@@ -85,8 +94,12 @@ func TestWorker_ProcessesEnqueuedJob(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	require.Equal(t, "ok", got.PreviewStatus, "worker should mark preview as ok within 8s")
+	require.NotNil(t, got.OGImageURL)
 	require.NotNil(t, got.FaviconURL)
-	assert.Contains(t, *got.FaviconURL, "fav.ico")
+	assert.Regexp(t, fmt.Sprintf(`^/api/files/images/%d\.[0-9a-f-]{36}\.jpg$`, link.ID), *got.OGImageURL)
+	assert.Regexp(t, fmt.Sprintf(`^/api/files/favicons/%d\.[0-9a-f-]{36}\.jpg$`, link.ID), *got.FaviconURL)
+	assert.NotRegexp(t, `^https?://`, *got.OGImageURL)
+	assert.NotRegexp(t, `^https?://`, *got.FaviconURL)
 }
 
 type stubScreenshotter struct {
