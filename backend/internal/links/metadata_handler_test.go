@@ -101,8 +101,14 @@ func TestFetchURLMetadata_Success(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &got))
 	assert.Equal(t, "Hacker News", got.Title)
 	assert.Equal(t, "Tech news", got.Description)
-	assert.Equal(t, "https://news.ycombinator.com/favicon.ico", got.FaviconURL)
-	assert.Equal(t, "https://news.ycombinator.com/y18.svg", got.OGImageURL)
+	// The fetcher still resolved remote image URLs (the preview worker needs
+	// them). This response must not hand those addresses to the browser.
+	assert.Equal(t, "", got.FaviconURL)
+	assert.Equal(t, "", got.OGImageURL)
+	assert.NotContains(t, string(body), "favicon.ico")
+	assert.NotContains(t, string(body), "y18.svg")
+	assert.Contains(t, string(body), `"favicon_url":""`)
+	assert.Contains(t, string(body), `"og_image_url":""`)
 }
 
 func TestFetchURLMetadata_TrimsWhitespace(t *testing.T) {
@@ -189,17 +195,16 @@ func TestFetchURLMetadata_NoFetcherWired(t *testing.T) {
 
 func TestFetchURLMetadata_TruncatesOversizedFields(t *testing.T) {
 	// A hostile page can return arbitrarily large <title>/<meta content>/
-	// <link href> within the fetcher's 2 MiB body cap. The handler must
-	// truncate each field at the documented byte caps so the response
-	// never balloons proportionally to attacker input — UI text fields
-	// (description capped at 1000 chars by keystroke handler) would
-	// otherwise be bypassed by programmatic setDescription().
+	// <link href> within the fetcher's 2 MiB body cap. Title and description
+	// are truncated so the response never balloons with attacker input.
+	// Image URLs are not truncated — they are omitted entirely, even when
+	// the fetcher returned a multi-kilobyte remote address.
 	stub := &stubMetadataFetcher{
 		out: URLMetadata{
 			Title:       strings.Repeat("A", MaxTitleBytes*2),
 			Description: strings.Repeat("B", descByteCap*2),
-			FaviconURL:  "https://x/" + strings.Repeat("c", urlFieldByteCap*2),
-			OGImageURL:  "https://x/" + strings.Repeat("d", urlFieldByteCap*2),
+			FaviconURL:  "https://x/" + strings.Repeat("c", 5000),
+			OGImageURL:  "https://x/" + strings.Repeat("d", 5000),
 		},
 	}
 	resp, body := doPost(t, newMetadataRouter(stub), "https://news.example/")
@@ -208,8 +213,9 @@ func TestFetchURLMetadata_TruncatesOversizedFields(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &got))
 	assert.Equal(t, MaxTitleBytes, len(got.Title), "title must be capped to MaxTitleBytes (DTO limit)")
 	assert.Equal(t, descByteCap, len(got.Description), "description must be capped")
-	assert.Equal(t, urlFieldByteCap, len(got.FaviconURL), "favicon_url must be capped")
-	assert.Equal(t, urlFieldByteCap, len(got.OGImageURL), "og_image_url must be capped")
+	assert.Equal(t, "", got.FaviconURL)
+	assert.Equal(t, "", got.OGImageURL)
+	assert.NotContains(t, string(body), "https://x/")
 }
 
 func TestFetchURLMetadata_TitleCapMatchesDTOContract(t *testing.T) {

@@ -80,16 +80,35 @@ describe('LinkCard', () => {
     expect(titleLink?.getAttribute('target')).toBe('_blank')
   })
 
-  it('renders og:image when present', () => {
-    renderWithProviders(
+  it('paints a stored file image and a blob favicon', () => {
+    const { container } = renderWithProviders(
       <LinkCard
-        link={{ ...baseLink, og_image_url: 'https://cdn.example/cover.png' }}
+        link={{
+          ...baseLink,
+          og_image_url: '/api/files/images/1.png?fx=2',
+          favicon_url: 'blob:preview',
+        }}
         {...noopCardProps}
       />,
     )
-    const imgs = document.querySelectorAll('img')
-    const cover = Array.from(imgs).find((el) => el.src.includes('cover.png'))
-    expect(cover).toBeDefined()
+    const srcs = Array.from(container.querySelectorAll('img')).map((img) => img.getAttribute('src'))
+    expect(srcs).toEqual(['/api/files/images/1.png?fx=2', 'blob:preview'])
+  })
+
+  it('does not paint remote http(s) preview or favicon URLs', () => {
+    const { container } = renderWithProviders(
+      <LinkCard
+        link={{
+          ...baseLink,
+          og_image_url: 'https://opengraph.githubassets.com/abc/foldex',
+          favicon_url: 'http://cdn.example/fav.ico',
+        }}
+        {...noopCardProps}
+      />,
+    )
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('.fx-preview')).toBeNull()
+    expect(container.querySelector('.fx-favicon')).toHaveTextContent('N')
   })
 
   it('shows all tags without truncation', () => {
@@ -453,7 +472,7 @@ describe('LinkCard', () => {
   it('hides the add-image action when the card already shows an image', () => {
     renderWithProviders(
       <LinkCard
-        link={{ ...baseLink, preview_status: 'ok', og_image_url: 'https://cdn.test/a.png' }}
+        link={{ ...baseLink, preview_status: 'ok', og_image_url: '/api/files/images/a.png' }}
         {...noopCardProps}
       />,
     )
@@ -480,7 +499,7 @@ describe('LinkCard', () => {
   it('offers the add-image action once a stored image fails to load', async () => {
     const { container } = renderWithProviders(
       <LinkCard
-        link={{ ...baseLink, preview_status: 'ok', og_image_url: 'https://cdn.test/gone.png' }}
+        link={{ ...baseLink, preview_status: 'ok', og_image_url: '/api/files/images/gone.png' }}
         {...noopCardProps}
       />,
     )
@@ -530,7 +549,7 @@ describe('LinkCard', () => {
   it('collapses density when og:image errors at runtime', async () => {
     const { container } = renderWithProviders(
       <LinkCard
-        link={{ ...baseLink, og_image_url: 'https://cdn.example/broken.png' }}
+        link={{ ...baseLink, og_image_url: '/api/files/images/broken.png' }}
         {...noopCardProps}
       />,
     )

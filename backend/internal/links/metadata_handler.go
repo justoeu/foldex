@@ -63,13 +63,8 @@ const maxMetadataPerUser = 1
 //
 // Description has no DTO cap today; we use the UI's `maxLength` (1000
 // chars) × UTF-8 worst case as the budget so the textarea round-trips
-// cleanly. URL fields aren't user input (only the preview worker writes
-// them), but the metadata endpoint returns them, so cap as defense in
-// depth — 2 KiB matches the input URL cap.
-const (
-	descByteCap     = 4 << 10
-	urlFieldByteCap = 2 << 10
-)
+// cleanly. Image URLs are not returned at all — see fetchURLMetadata.
+const descByteCap = 4 << 10
 
 // truncateRunes returns s truncated to at most n bytes WITHOUT splitting a
 // multi-byte UTF-8 sequence. We walk back to the previous rune boundary if
@@ -186,7 +181,9 @@ func (h *Handler) fetchURLMetadata(w http.ResponseWriter, r *http.Request) {
 	}
 	md.Title = truncateRunes(md.Title, MaxTitleBytes)
 	md.Description = truncateRunes(md.Description, descByteCap)
-	md.FaviconURL = truncateRunes(md.FaviconURL, urlFieldByteCap)
-	md.OGImageURL = truncateRunes(md.OGImageURL, urlFieldByteCap)
+	// The fetcher still carries remote image URLs for the preview worker.
+	// This response must not give the browser an address to paint.
+	md.FaviconURL = ""
+	md.OGImageURL = ""
 	httperr.JSON(w, http.StatusOK, md)
 }

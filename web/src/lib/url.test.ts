@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fileUrlWithStoreGeneration, hostOf, looksLikeUrl, safeImageUrl, safeLinkHref } from './url'
+import { fileUrlWithStoreGeneration, hostOf, looksLikeUrl, safeImageUrl, safeLinkHref, storedImageSrc } from './url'
 
 describe('hostOf', () => {
   it.each([
@@ -44,6 +44,7 @@ describe('looksLikeUrl', () => {
 describe('safeImageUrl', () => {
   it.each([
     ['https://example.com/icon.png', 'https://example.com/icon.png'],
+    ['https://opengraph.githubassets.com/abc/foldex', 'https://opengraph.githubassets.com/abc/foldex'],
     ['http://example.com/x.jpg', 'https://example.com/x.jpg'],
     ['http://www.dropitbrand.com/cdn/shop/files/seo-image.png?v=1749688874', 'https://www.dropitbrand.com/cdn/shop/files/seo-image.png?v=1749688874'],
     ['HTTP://CDN.EXAMPLE/X.PNG', 'https://CDN.EXAMPLE/X.PNG'],
@@ -78,6 +79,41 @@ describe('safeImageUrl', () => {
     ['data:blob:https://example.com/abc'],
   ])('rejects %j', (input) => {
     expect(safeImageUrl(input as never)).toBeUndefined()
+  })
+})
+
+describe('storedImageSrc', () => {
+  // Stricter than safeImageUrl, which still accepts any https host. Library
+  // surfaces paint only a stored file or a blob the user just picked.
+  it.each([
+    ['/api/files/images/1.png', '/api/files/images/1.png'],
+    ['/api/files/screenshots/1.jpg?fx=2', '/api/files/screenshots/1.jpg?fx=2'],
+    ['/api/files/favicons/9.ico?w=1&fx=3', '/api/files/favicons/9.ico?w=1&fx=3'],
+    ['  /api/files/images/1.png  ', '/api/files/images/1.png'],
+    ['blob:https://example.com/abc', 'blob:https://example.com/abc'],
+    ['blob:preview', 'blob:preview'],
+  ])('accepts %j', (input, expected) => {
+    expect(storedImageSrc(input)).toBe(expected)
+  })
+
+  it.each([
+    [null],
+    [undefined],
+    [''],
+    ['   '],
+    ['https://cdn.example/a.png'],
+    ['http://cdn.example/a.png'],
+    ['https://opengraph.githubassets.com/abc/foldex'],
+    ['https://example.com/api/files/images/1.png'],
+    ['/static/icon.png'],
+    ['/api/files'],
+    ['/api/files-evil/1.png'],
+    ['//cdn.example.com/x.png'],
+    ['javascript:alert(1)'],
+    ['data:image/png;base64,AAAA'],
+    ['blob:'],
+  ])('rejects %j', (input) => {
+    expect(storedImageSrc(input as never)).toBeUndefined()
   })
 })
 

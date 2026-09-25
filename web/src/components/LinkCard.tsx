@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { fileUrlWithStoreGeneration, safeImageUrl } from '../lib/url'
+import { fileUrlWithStoreGeneration, storedImageSrc } from '../lib/url'
 import { entryAnchor } from '../lib/entryAnchor'
 import type { Link, MergeSource } from '../api/types'
 import { hasUnseenChange, useLinkCardInteractions } from './LinkCardInteractions'
@@ -49,7 +49,7 @@ function LinkCardImpl(props: Props) {
     previewUrl: link.og_image_url,
     onMergeWith,
   })
-  const previewSrc = fileUrlWithStoreGeneration(safeImageUrl(link.og_image_url), interaction.storeGeneration)
+  const previewSrc = fileUrlWithStoreGeneration(storedImageSrc(link.og_image_url), interaction.storeGeneration)
   const showPreview = !!previewSrc && !interaction.previewErrored
   const unseenChange = hasUnseenChange(link)
   const actions = { onEdit, onDelete, onPin, onRefreshPreview, onAddImage, onMarkSeen }
