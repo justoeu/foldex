@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Icon, I } from './icons'
 import { primaryColor } from '../lib/tagColor'
-import { safeImageUrl } from '../lib/url'
+import { storedImageSrc } from '../lib/url'
 import type { Folder } from '../api/types'
 
 const MAX_ITEMS = 10
@@ -124,7 +124,7 @@ function RapidViewPopover({
   }
   for (const l of folder.preview_links) {
     if (rows.length >= MAX_ITEMS) break
-    rows.push({ kind: 'link', id: l.id, title: l.title, favSrc: safeImageUrl(l.favicon_url) })
+    rows.push({ kind: 'link', id: l.id, title: l.title, favSrc: storedImageSrc(l.favicon_url) })
   }
   const total = folder.link_count + folder.folder_count
   const moreCount = Math.max(0, total - rows.length)

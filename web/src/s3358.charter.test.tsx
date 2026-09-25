@@ -190,20 +190,20 @@ describe('S3358 charter — nested ternary arms', () => {
     it('og image vs favicon vs letter', () => {
       const { unmount } = renderWithProviders(
         <FolderCard
-          folder={folder([{ id: 1, title: 'Alpha', og_image_url: 'https://cdn.test/a.jpg', favicon_url: null }])}
+          folder={folder([{ id: 1, title: 'Alpha', og_image_url: '/api/files/images/a.jpg', favicon_url: null }])}
           onOpen={vi.fn()}
         />,
       )
-      expect(document.querySelector('.fx-folder-tile img')).toHaveAttribute('src', 'https://cdn.test/a.jpg')
+      expect(document.querySelector('.fx-folder-tile img')).toHaveAttribute('src', '/api/files/images/a.jpg')
       unmount()
 
       const fav = renderWithProviders(
         <FolderCard
-          folder={folder([{ id: 1, title: 'Beta', og_image_url: null, favicon_url: 'https://cdn.test/f.ico' }])}
+          folder={folder([{ id: 1, title: 'Beta', og_image_url: null, favicon_url: '/api/files/favicons/f.ico' }])}
           onOpen={vi.fn()}
         />,
       )
-      expect(document.querySelector('.fx-folder-tile-favicon')).toHaveAttribute('src', 'https://cdn.test/f.ico')
+      expect(document.querySelector('.fx-folder-tile-favicon')).toHaveAttribute('src', '/api/files/favicons/f.ico')
       fav.unmount()
 
       renderWithProviders(

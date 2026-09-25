@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react'
 import { useObjectStoreGeneration } from '../api/status'
-import { fileUrlWithStoreGeneration, safeImageUrl } from '../lib/url'
+import { fileUrlWithStoreGeneration, storedImageSrc } from '../lib/url'
 import type { Link } from '../api/types'
 
 type Props = Readonly<{
@@ -37,7 +37,7 @@ function FaviconImpl({ link, size = 32 }: Props) {
     setErrored(false)
   }, [link.favicon_url, storeGeneration])
 
-  const safeSrc = fileUrlWithStoreGeneration(safeImageUrl(link.favicon_url), storeGeneration)
+  const safeSrc = fileUrlWithStoreGeneration(storedImageSrc(link.favicon_url), storeGeneration)
   const showImg = !!safeSrc && !errored
 
   return (

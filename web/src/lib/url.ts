@@ -102,6 +102,17 @@ export function safeImageUrl(raw: string | null | undefined): string | undefined
   return undefined
 }
 
+// Link cards, folder thumbnails, and favicons paint only a file the app
+// already stored, or a blob the user just picked. An absolute http(s) URL
+// — any host — is no image. safeImageUrl still accepts https; this helper
+// does not add a host denylist.
+export function storedImageSrc(raw: string | null | undefined): string | undefined {
+  const safe = safeImageUrl(raw)
+  if (!safe) return undefined
+  if (safe.startsWith('/api/files/') || safe.startsWith('blob:')) return safe
+  return undefined
+}
+
 export function hostOf(u: string): string {
   try {
     return new URL(u).hostname.replace(/^www\./, '')

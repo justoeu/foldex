@@ -497,6 +497,66 @@ describe('FolderCard', () => {
       expect(popover.textContent).toMatch(/poisoned/)
       expect(popover.querySelector('img')).toBeNull()
     })
+
+    it('does not paint a remote favicon in the RapidView popover', async () => {
+      vi.useFakeTimers()
+      render(
+        <FolderCard
+          folder={makeFolder({
+            link_count: 1,
+            preview_links: [
+              {
+                id: 1,
+                title: 'GitHub',
+                og_image_url: null,
+                favicon_url: 'https://opengraph.githubassets.com/abc/foldex',
+              },
+            ],
+          })}
+          onOpen={vi.fn()}
+          compact
+        />,
+      )
+      const trigger = screen
+        .getByRole('button', { name: 'Trabalho' })
+        .closest('.fx-rapidview-trigger') as HTMLElement
+      fireEvent.mouseEnter(trigger)
+      await advanceRapidViewDelay()
+      const popover = document.querySelector('.fx-rapidview')
+      expect(popover).not.toBeNull()
+      expect(popover?.textContent).toMatch(/GitHub/)
+      expect(popover?.querySelector('img')).toBeNull()
+    })
+
+    it('paints a stored favicon in the RapidView popover', async () => {
+      vi.useFakeTimers()
+      render(
+        <FolderCard
+          folder={makeFolder({
+            link_count: 1,
+            preview_links: [
+              {
+                id: 1,
+                title: 'Local',
+                og_image_url: null,
+                favicon_url: '/api/files/favicons/1.png?fx=2',
+              },
+            ],
+          })}
+          onOpen={vi.fn()}
+          compact
+        />,
+      )
+      const trigger = screen
+        .getByRole('button', { name: 'Trabalho' })
+        .closest('.fx-rapidview-trigger') as HTMLElement
+      fireEvent.mouseEnter(trigger)
+      await advanceRapidViewDelay()
+      expect(document.querySelector('.fx-rapidview-favicon')).toHaveAttribute(
+        'src',
+        '/api/files/favicons/1.png?fx=2',
+      )
+    })
   })
 
   it('accepts a note drop and calls onDropNote', () => {
@@ -618,16 +678,42 @@ describe('FolderCard', () => {
         folder={makeFolder({
           link_count: 3,
           preview_links: [
-            { id: 1, title: 'With OG', og_image_url: 'https://cdn.example/a.png', favicon_url: null },
-            { id: 2, title: 'With Fav', og_image_url: null, favicon_url: 'https://cdn.example/f.ico' },
+            { id: 1, title: 'With OG', og_image_url: '/api/files/images/1.png?fx=4', favicon_url: null },
+            { id: 2, title: 'With Fav', og_image_url: null, favicon_url: '/api/files/favicons/2.ico' },
             { id: 3, title: 'Letter', og_image_url: null, favicon_url: null },
           ],
         })}
         onOpen={vi.fn()}
       />,
     )
-    expect(container.querySelectorAll('.fx-folder-tile img').length).toBeGreaterThanOrEqual(2)
+    const srcs = Array.from(container.querySelectorAll('.fx-folder-tile img')).map((img) => img.getAttribute('src'))
+    expect(srcs).toEqual(['/api/files/images/1.png?fx=4', '/api/files/favicons/2.ico'])
     expect(container.querySelector('.fx-folder-tile-letter')?.textContent).toBe('L')
+  })
+
+  it('treats remote http(s) thumbnails as no image', () => {
+    const { container } = render(
+      <FolderCard
+        folder={makeFolder({
+          link_count: 2,
+          preview_links: [
+            {
+              id: 1,
+              title: 'GitHub',
+              og_image_url: 'https://opengraph.githubassets.com/abc/foldex',
+              favicon_url: 'https://cdn.example/unused.ico',
+            },
+            { id: 2, title: 'Remote', og_image_url: null, favicon_url: 'http://cdn.example/f.ico' },
+          ],
+        })}
+        onOpen={vi.fn()}
+      />,
+    )
+    expect(container.querySelector('.fx-folder-tile img')).toBeNull()
+    expect(Array.from(container.querySelectorAll('.fx-folder-tile-letter')).map((el) => el.textContent)).toEqual([
+      'G',
+      'R',
+    ])
   })
 
   it('renders title button click in compact mode', async () => {
