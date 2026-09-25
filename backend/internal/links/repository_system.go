@@ -128,6 +128,32 @@ func (r *Repository) SystemUpdatePreview(ctx context.Context, id int64, status P
 
 // SystemUpdatePreviewIfUnchanged prevents an older fetch from overwriting a
 // refresh or edit that landed while network work was in progress.
+// systemRecordPreviewFetchFailureSQL marks the fetch failed without touching
+// image columns. The page was never read, so there is no download result to
+// publish. Clearing an http(s) favicon here would drop an icon the next
+// bounded pass can still mirror, and a local cover plus an empty favicon is
+// already a finished preview.
+func systemRecordPreviewFetchFailureSQL() string {
+	return `
+		UPDATE link
+		SET preview_status = 'failed',
+		    preview_error = $1,
+		    updated_at = now()
+		WHERE id = $2
+		  AND updated_at = $3
+		  AND preview_generation = $4
+		  AND preview_status = 'pending'
+	`
+}
+
+func (r *Repository) SystemRecordPreviewFetchFailure(ctx context.Context, id int64, expectedUpdatedAt time.Time, expectedGeneration int64, message string) (bool, error) {
+	ct, err := r.pool.Exec(ctx, systemRecordPreviewFetchFailureSQL(), message, id, expectedUpdatedAt, expectedGeneration)
+	if err != nil {
+		return false, fmt.Errorf("record preview fetch failure: %w", err)
+	}
+	return ct.RowsAffected() == 1, nil
+}
+
 func (r *Repository) SystemUpdatePreviewIfUnchanged(ctx context.Context, id int64, expectedUpdatedAt time.Time, expectedGeneration int64, status PreviewStatus, patch PreviewPatch) (bool, error) {
 	if !status.Valid() {
 		return false, fmt.Errorf("invalid conditional preview status %q", status)
@@ -253,8 +279,12 @@ func (r *Repository) SystemReleaseCheckClaims(ctx context.Context, ids []int64) 
 }
 
 // PreviewPatch is the optional metadata written with a preview status
-// transition. Nil pointer fields leave the column unchanged (COALESCE),
-// except Error which is always written.
+// transition. A nil Description stays as it is (COALESCE). Error is always
+// written. Favicon and og image do not share that nil rule:
+// SystemUpdatePreview still keeps a nil with COALESCE, but
+// SystemUpdatePreviewIfUnchanged turns a non-local value into NULL and keeps
+// only a value that already starts with /api/files/. A nil patch there must
+// not be read as "leave the remote URL alone".
 type PreviewPatch struct {
 	Favicon     *string
 	OGImage     *string

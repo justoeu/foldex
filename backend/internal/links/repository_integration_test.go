@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -366,6 +367,175 @@ func TestSystemUpdatePreviewIfUnchanged_DoesNotOverwriteNewerRefresh(t *testing.
 	require.NoError(t, err)
 	assert.Equal(t, string(links.StatusPending), got.PreviewStatus)
 	assert.Nil(t, got.Description)
+}
+
+func TestSystemUpdatePreviewIfUnchanged_ClearsRemoteAndKeepsLocal(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Shared(t)
+	uid := testdb.SeedUser(t, pool, "preview-image-case@test.local", "editor")
+	lrepo := links.NewRepository(pool)
+
+	remote, err := lrepo.Create(ctx, uid, links.CreateInput{URL: "https://remote-case.example", Title: "remote"})
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		UPDATE link
+		SET og_image_url = 'https://cdn.example/cover.png',
+		    favicon_url = 'https://cdn.example/icon.ico',
+		    preview_status = 'pending'
+		WHERE id = $1`, remote.ID)
+	require.NoError(t, err)
+	work, err := lrepo.SystemGetPreview(ctx, remote.ID)
+	require.NoError(t, err)
+	applied, err := lrepo.SystemUpdatePreviewIfUnchanged(ctx, remote.ID, work.UpdatedAt, work.Generation, links.StatusOK, links.PreviewPatch{})
+	require.NoError(t, err)
+	require.True(t, applied)
+	got, err := lrepo.SystemGetPreview(ctx, remote.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.OGImageURL)
+	assert.Nil(t, got.FaviconURL)
+	assert.Equal(t, links.StatusOK, got.PreviewStatus)
+
+	manual, err := lrepo.Create(ctx, uid, links.CreateInput{URL: "https://manual-case.example", Title: "manual"})
+	require.NoError(t, err)
+	cover := fmt.Sprintf("/api/files/images/%d.old.jpg", manual.ID)
+	newCover := fmt.Sprintf("/api/files/images/%d.new.jpg", manual.ID)
+	newFav := fmt.Sprintf("/api/files/favicons/%d.new.jpg", manual.ID)
+	_, err = pool.Exec(ctx, `
+		UPDATE link
+		SET og_image_url = $1, favicon_url = 'https://cdn.example/f.png', preview_status = 'pending'
+		WHERE id = $2`, cover, manual.ID)
+	require.NoError(t, err)
+	work, err = lrepo.SystemGetPreview(ctx, manual.ID)
+	require.NoError(t, err)
+	applied, err = lrepo.SystemUpdatePreviewIfUnchanged(ctx, manual.ID, work.UpdatedAt, work.Generation, links.StatusOK, links.PreviewPatch{
+		Favicon: &newFav,
+		OGImage: &newCover,
+	})
+	require.NoError(t, err)
+	require.True(t, applied)
+	got, err = lrepo.SystemGetPreview(ctx, manual.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.OGImageURL)
+	require.NotNil(t, got.FaviconURL)
+	assert.Equal(t, cover, *got.OGImageURL)
+	assert.Equal(t, newFav, *got.FaviconURL)
+
+	kept, err := lrepo.Create(ctx, uid, links.CreateInput{URL: "https://kept-favicon.example", Title: "kept"})
+	require.NoError(t, err)
+	keptFav := fmt.Sprintf("/api/files/favicons/%d.keep.jpg", kept.ID)
+	_, err = pool.Exec(ctx, `
+		UPDATE link
+		SET og_image_url = 'https://cdn.example/gone.png', favicon_url = $1, preview_status = 'pending'
+		WHERE id = $2`, keptFav, kept.ID)
+	require.NoError(t, err)
+	work, err = lrepo.SystemGetPreview(ctx, kept.ID)
+	require.NoError(t, err)
+	applied, err = lrepo.SystemUpdatePreviewIfUnchanged(ctx, kept.ID, work.UpdatedAt, work.Generation, links.StatusFailed, links.PreviewPatch{})
+	require.NoError(t, err)
+	require.True(t, applied)
+	got, err = lrepo.SystemGetPreview(ctx, kept.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.OGImageURL)
+	require.NotNil(t, got.FaviconURL)
+	assert.Equal(t, keptFav, *got.FaviconURL)
+}
+
+func TestSystemRecordPreviewFetchFailure_LeavesImageURLs(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Shared(t)
+	uid := testdb.SeedUser(t, pool, "preview-fetch-fail@test.local", "editor")
+	lrepo := links.NewRepository(pool)
+	created, err := lrepo.Create(ctx, uid, links.CreateInput{URL: "https://fetch-fail.example", Title: "fetch"})
+	require.NoError(t, err)
+	cover := fmt.Sprintf("/api/files/images/%d.jpg", created.ID)
+	favicon := "https://cdn.example/icon.png"
+	_, err = pool.Exec(ctx, `
+		UPDATE link SET og_image_url = $1, favicon_url = $2, preview_status = 'pending' WHERE id = $3`,
+		cover, favicon, created.ID)
+	require.NoError(t, err)
+	work, err := lrepo.SystemGetPreview(ctx, created.ID)
+	require.NoError(t, err)
+
+	applied, err := lrepo.SystemRecordPreviewFetchFailure(ctx, created.ID, work.UpdatedAt, work.Generation, "fetch_failed")
+	require.NoError(t, err)
+	require.True(t, applied)
+	got, err := lrepo.SystemGetPreview(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, links.StatusFailed, got.PreviewStatus)
+	require.NotNil(t, got.OGImageURL)
+	require.NotNil(t, got.FaviconURL)
+	assert.Equal(t, cover, *got.OGImageURL)
+	assert.Equal(t, favicon, *got.FaviconURL)
+
+	applied, err = lrepo.SystemRecordPreviewFetchFailure(ctx, created.ID, work.UpdatedAt, work.Generation, "fetch_failed")
+	require.NoError(t, err)
+	assert.False(t, applied)
+}
+
+func TestSystemPendRemotePreviews_MarksOnlyAbsoluteURLsWithinTheLimit(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Shared(t)
+	uid := testdb.SeedUser(t, pool, "preview-image-pend@test.local", "editor")
+	lrepo := links.NewRepository(pool)
+
+	mk := func(url, og, favicon, status string) (links.PreviewWork, error) {
+		created, err := lrepo.Create(ctx, uid, links.CreateInput{URL: url, Title: url})
+		if err != nil {
+			return links.PreviewWork{}, err
+		}
+		if _, err = pool.Exec(ctx, `
+			UPDATE link SET og_image_url = NULLIF($1, ''), favicon_url = NULLIF($2, ''), preview_status = $3
+			WHERE id = $4`, og, favicon, status, created.ID); err != nil {
+			return links.PreviewWork{}, err
+		}
+		return lrepo.SystemGetPreview(ctx, created.ID)
+	}
+	local, err := mk("https://pend-local.example", "/api/files/images/1.jpg", "/api/files/favicons/1.jpg", "ok")
+	require.NoError(t, err)
+	empty, err := mk("https://pend-empty.example", "", "", "ok")
+	require.NoError(t, err)
+	already, err := mk("https://pend-already.example", "https://cdn.example/a.png", "", "pending")
+	require.NoError(t, err)
+	remoteA, err := mk("https://pend-remote-a.example", "https://cdn.example/a.png", "", "ok")
+	require.NoError(t, err)
+	remoteB, err := mk("https://pend-remote-b.example", "", "http://cdn.example/b.ico", "ok")
+	require.NoError(t, err)
+
+	require.NoError(t, lrepo.SystemPendRemotePreviews(ctx, 0))
+	still, err := lrepo.SystemGetPreview(ctx, remoteA.ID)
+	require.NoError(t, err)
+	assert.Equal(t, links.StatusOK, still.PreviewStatus)
+	assert.Equal(t, remoteA.Generation, still.Generation)
+
+	var before int
+	require.NoError(t, pool.QueryRow(ctx, `
+		SELECT count(*) FROM link
+		WHERE preview_status <> 'pending'
+		  AND (og_image_url LIKE 'http://%' OR og_image_url LIKE 'https://%'
+		    OR favicon_url LIKE 'http://%' OR favicon_url LIKE 'https://%')`).Scan(&before))
+	require.GreaterOrEqual(t, before, 2)
+	require.NoError(t, lrepo.SystemPendRemotePreviews(ctx, 1))
+	var after int
+	require.NoError(t, pool.QueryRow(ctx, `
+		SELECT count(*) FROM link
+		WHERE preview_status <> 'pending'
+		  AND (og_image_url LIKE 'http://%' OR og_image_url LIKE 'https://%'
+		    OR favicon_url LIKE 'http://%' OR favicon_url LIKE 'https://%')`).Scan(&after))
+	assert.Equal(t, before-1, after)
+
+	require.NoError(t, lrepo.SystemPendRemotePreviews(ctx, 1000))
+	for _, original := range []links.PreviewWork{remoteA, remoteB} {
+		got, err := lrepo.SystemGetPreview(ctx, original.ID)
+		require.NoError(t, err)
+		assert.Equal(t, links.StatusPending, got.PreviewStatus)
+		assert.Equal(t, original.Generation+1, got.Generation)
+	}
+	for _, original := range []links.PreviewWork{local, empty, already} {
+		got, err := lrepo.SystemGetPreview(ctx, original.ID)
+		require.NoError(t, err)
+		assert.Equal(t, original.PreviewStatus, got.PreviewStatus)
+		assert.Equal(t, original.Generation, got.Generation)
+	}
 }
 
 func TestSystemUpdatePreview_GenerationRejectsStaleClaimWithEqualTimestamp(t *testing.T) {

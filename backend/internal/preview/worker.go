@@ -43,6 +43,7 @@ type Uploader interface {
 type previewRepository interface {
 	SystemGetPreview(context.Context, int64) (links.PreviewWork, error)
 	SystemUpdatePreviewIfUnchanged(context.Context, int64, time.Time, int64, links.PreviewStatus, links.PreviewPatch) (bool, error)
+	SystemRecordPreviewFetchFailure(context.Context, int64, time.Time, int64, string) (bool, error)
 	SystemUpdateOGImage(context.Context, int64, string, time.Time, int64) (bool, error)
 	SystemFinishScreenshotFallback(context.Context, int64, time.Time, int64) (bool, error)
 	SystemPendingPreviews(context.Context, int) ([]links.PreviewWork, error)
@@ -355,7 +356,7 @@ func (w *Worker) fetchPreview(ctx context.Context, link links.PreviewWork) (Resu
 		return res, true
 	}
 	msg := "fetch_failed"
-	if _, uErr := w.repo.SystemUpdatePreviewIfUnchanged(ctx, link.ID, link.UpdatedAt, link.Generation, links.StatusFailed, links.PreviewPatch{Error: &msg}); uErr != nil {
+	if _, uErr := w.repo.SystemRecordPreviewFetchFailure(ctx, link.ID, link.UpdatedAt, link.Generation, msg); uErr != nil {
 		w.logger.Error("update preview failure row", "err", uErr)
 	}
 	w.logger.Info("preview failed", "link_id", link.ID, "reason", operationErrorReason(err))

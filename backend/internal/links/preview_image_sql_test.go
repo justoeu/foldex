@@ -1,10 +1,12 @@
 package links
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSystemUpdatePreviewIfUnchanged_ReplacesRemoteImagesOnly(t *testing.T) {
@@ -28,4 +30,18 @@ func TestSystemPendRemotePreviews_IsBoundedToAbsoluteHTTPURLs(t *testing.T) {
 	}
 	assert.NotContains(t, sql, "LIKE '/api/files/%'")
 	assert.NotContains(t, sql, "preview_status = 'ok'")
+}
+
+func TestSystemRecordPreviewFetchFailure_DoesNotAssignImageColumns(t *testing.T) {
+	sql := systemRecordPreviewFetchFailureSQL()
+	assert.NotContains(t, sql, "favicon_url")
+	assert.NotContains(t, sql, "og_image_url")
+	assert.Contains(t, sql, "preview_status = 'failed'")
+	assert.Contains(t, sql, "preview_status = 'pending'")
+}
+
+func TestSystemPendRemotePreviews_NonPositiveLimitDoesNotQuery(t *testing.T) {
+	r := &Repository{}
+	require.NoError(t, r.SystemPendRemotePreviews(context.Background(), 0))
+	require.NoError(t, r.SystemPendRemotePreviews(context.Background(), -3))
 }

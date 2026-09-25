@@ -124,6 +124,15 @@ func applyPreviewColumn(existing, next *string, manualWins bool) *string {
 	return nil
 }
 
+func (f *fakePreviewRepo) SystemRecordPreviewFetchFailure(_ context.Context, id int64, updatedAt time.Time, generation int64, _ string) (bool, error) {
+	f.updates = append(f.updates, fakePreviewCAS{id: id, updatedAt: updatedAt, generation: generation, status: links.StatusFailed})
+	if f.rejectUpdate || !f.matchesPendingCAS(id, updatedAt, generation) {
+		return false, nil
+	}
+	f.work.PreviewStatus = links.StatusFailed
+	return true, nil
+}
+
 func (f *fakePreviewRepo) SystemUpdateOGImage(_ context.Context, id int64, imageURL string, updatedAt time.Time, generation int64) (bool, error) {
 	f.publications = append(f.publications, fakePreviewPublication{
 		fakePreviewCAS: fakePreviewCAS{id: id, updatedAt: updatedAt, generation: generation},
@@ -669,6 +678,27 @@ func TestShortCircuit_OnlyWhenCoverIsLocalAndFaviconIsSettled(t *testing.T) {
 	assert.Equal(t, links.StatusFailed, repo.work.PreviewStatus, "a remote cover must be fetched, not short-circuited")
 }
 
+func TestFetchFailure_KeepsExistingImageURLs(t *testing.T) {
+	localCover := "/api/files/images/9.jpg"
+	remoteFavicon := "https://cdn.example/icon.png"
+	work := links.PreviewWork{
+		ID: 9, URL: "http://127.0.0.1:1/", PreviewStatus: links.StatusPending,
+		UpdatedAt:  time.Date(2026, time.September, 25, 18, 0, 0, 0, time.UTC),
+		Generation: 1, OGImageURL: &localCover, FaviconURL: &remoteFavicon,
+	}
+	repo := &fakePreviewRepo{work: work}
+	w := NewWorker(nil, 1, time.Second, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	w.repo = repo
+
+	w.process(context.Background(), previewJob{id: 9, work: work, claimed: true})
+
+	assert.Equal(t, links.StatusFailed, repo.work.PreviewStatus)
+	require.NotNil(t, repo.work.OGImageURL)
+	require.NotNil(t, repo.work.FaviconURL)
+	assert.Equal(t, localCover, *repo.work.OGImageURL)
+	assert.Equal(t, remoteFavicon, *repo.work.FaviconURL)
+}
+
 func TestRequeuePending_PendsRemoteImagesOnlyWhileCapacityRemains(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	repo := &fakePreviewRepo{}
@@ -802,6 +832,10 @@ func (r *refillPreviewRepo) SystemUpdatePreviewIfUnchanged(_ context.Context, id
 		close(r.done)
 	}
 	return true, nil
+}
+
+func (*refillPreviewRepo) SystemRecordPreviewFetchFailure(context.Context, int64, time.Time, int64, string) (bool, error) {
+	return false, nil
 }
 
 func (*refillPreviewRepo) SystemUpdateOGImage(context.Context, int64, string, time.Time, int64) (bool, error) {
@@ -1165,6 +1199,10 @@ func (r *panicOnIDPreviewRepo) SystemUpdatePreviewIfUnchanged(_ context.Context,
 	defer r.mu.Unlock()
 	r.updated = append(r.updated, id)
 	return true, nil
+}
+
+func (*panicOnIDPreviewRepo) SystemRecordPreviewFetchFailure(context.Context, int64, time.Time, int64, string) (bool, error) {
+	return false, nil
 }
 
 func (*panicOnIDPreviewRepo) SystemUpdateOGImage(context.Context, int64, string, time.Time, int64) (bool, error) {

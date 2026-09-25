@@ -28,6 +28,7 @@ O worker de preview, ao pesquisar um link, baixa a imagem (`og:image`) e o favic
 - Atalho “já tem imagem”: só vale quando `og_image_url` é `/api/files/…` e o favicon é local ou vazio. URL remota em qualquer um dos dois não encerra o trabalho.
 - Falha ao baixar ou regravar a capa: a URL remota não é gravada; o worker segue o screenshot que já existe para página sem `og:image` (host público, mesmos limites). Se o screenshot também falhar, a capa fica vazia e o cartão usa o ícone.
 - Falha ao baixar ou regravar o favicon: `favicon_url` fica vazio. Não há screenshot no lugar do favicon.
+- Falha do fetch HTML, antes de resolver as URLs, não apaga capa nem favicon. O status vai para `failed` e o sweep limitado tenta de novo.
 - Troca de um objeto local anterior só apaga a chave depois que a publicação no banco sucede. URL remota anterior não é chave de objeto; não se tenta apagá-la.
 - O SPA (cartão, miniatura de pasta, favicon) só usa `/api/files/…` ou `blob:` (arquivo que a pessoa acabou de escolher). URL absoluta externa não vira `src`.
 - A resposta de metadados da criação do link continua devolvendo título e descrição. Não devolve URL remota de imagem nem de favicon para o navegador pintar.
