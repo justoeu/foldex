@@ -82,6 +82,17 @@ func TestFetcher_GetImage_RejectsNonHTTPAndOversizedBodies(t *testing.T) {
 	_, err = f.GetImage(context.Background(), srv.URL)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "size cap")
+
+	denied := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "nope", http.StatusTooManyRequests)
+	}))
+	t.Cleanup(denied.Close)
+	_, err = f.GetImage(context.Background(), denied.URL)
+	require.Error(t, err)
+
+	denied.Close()
+	_, err = f.GetImage(context.Background(), denied.URL)
+	require.Error(t, err)
 }
 
 func TestFetcher_Fetch_RejectsNonHTTP(t *testing.T) {
