@@ -58,7 +58,7 @@ func LocalKey(proxyURL string) (string, bool) {
 	if strings.Contains(key, "..") || strings.HasPrefix(key, "/") {
 		return "", false
 	}
-	if !strings.HasPrefix(key, "screenshots/") && !strings.HasPrefix(key, "images/") {
+	if !strings.HasPrefix(key, "screenshots/") && !strings.HasPrefix(key, "images/") && !strings.HasPrefix(key, "favicons/") {
 		return "", false
 	}
 	return key, true
