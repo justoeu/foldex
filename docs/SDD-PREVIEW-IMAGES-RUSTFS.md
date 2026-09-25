@@ -21,6 +21,7 @@ O worker de preview, ao pesquisar um link, baixa a imagem (`og:image`) e o favic
 - ICO entra na frente do decodificador, em `internal/imageopt`, sem módulo novo. O arquivo pode trazer várias imagens. Vale a primeira que decodificar (PNG já embutido, ou o bitmap antigo). Essa imagem segue o mesmo `OptimizeForStore`. O contêiner ICO não é gravado. Se nenhuma imagem de dentro decodificar, o favicon falha como qualquer outro download.
 - Publicar com `linkimage.Store`. A capa usa o prefixo `images`. O favicon usa o prefixo `favicons`.
 - `linkimage.LocalKey` passa a aceitar `favicons/`, no mesmo formato que `images/` e `screenshots/`, para a troca poder apagar o objeto anterior.
+- O backup que já existe lista `favicons/` do mesmo jeito que `images/` e `screenshots/`. O ZIP leva o objeto, a restauração remapeia o id e reescreve `favicon_url`. Sem isso o snapshot deixa de ser completo.
 - Leitura do corpo limitada a 5 MiB. Acima disso o download falha.
 - `og_image_url` e `favicon_url` persistidos são só `/api/files/…`, ou vazios. Uma URL `http://` ou `https://` não é gravada.
 - Linha que já tem URL remota nesses campos entra na próxima passagem do worker: o sweep marca esse conjunto como `pending` (lote limitado, o mesmo teto da recuperação que já existe) e a fila atual processa. Não há job novo nem varredura sem limite.
@@ -67,7 +68,8 @@ Cartão e favicon: `src` só se o valor for `/api/files/…` (com o `fx=` de ger
 
 ## Done when
 
-- Um link novo cuja página tem `og:image` e favicon fica com as duas URLs em `/api/files/…`, e os bytes estão no RustFS. O HTML do cartão não aponta para o host de origem.
+- Um link novo cuja página tem `og:image` e favicon fica com as duas URLs em `/api/files/…`, e os bytes estão no RustFS. O HTML do cartão não aponta para o host de origem. O proxy entrega `GET /api/files/favicons/…` com a mesma posse de link que `images/`.
+- Uma restauração realinha `favicon_url` para o id novo e o objeto está no bucket nesse id.
 - Uma linha antiga com `https://opengraph.githubassets.com/…` (ou qualquer `https` de imagem/favicon), na passagem do worker, troca para caminho local ou fica vazia. Não permanece a URL remota.
 - Download da capa que falha não grava a URL remota e ainda tenta o screenshot nas condições que o screenshot já exige.
 - Download do favicon que falha deixa `favicon_url` vazio. Um `.ico` cuja primeira imagem decodifica vira arquivo regravado em `/api/files/favicons/…`. Um `.ico` sem imagem decodificável, e qualquer SVG, deixam o favicon vazio.
