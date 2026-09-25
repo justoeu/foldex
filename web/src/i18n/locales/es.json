@@ -803,6 +803,7 @@
     "align_justify": "Justificar",
     "blockquote": "Cita",
     "code": "Código",
+    "code_block": "Bloque de código",
     "link": "Enlace",
     "image": "Insertar imagen",
     "link_prompt": "URL del enlace (vacío para quitar)"

@@ -1,10 +1,5 @@
 import { useMemo, useState } from 'react'
 import { useEditor } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
-import Image from '@tiptap/extension-image'
-import Placeholder from '@tiptap/extension-placeholder'
-import { TextStyle, Color, FontFamily } from '@tiptap/extension-text-style'
-import TextAlign from '@tiptap/extension-text-align'
 import type { EditorView } from '@tiptap/pm/view'
 import { useTranslation } from 'react-i18next'
 import { useCreateNote, useUpdateNote, uploadNoteImage } from '../api/notes'
@@ -18,6 +13,7 @@ import {
   buildUpdateNotePayload,
   type NoteDialogValues,
 } from './NoteDialogPayload'
+import { noteEditorExtensions } from './noteEditorExtensions'
 
 export function buildImageUploadHandler(
   uploadFn: (file: File) => Promise<{ url: string }>,
@@ -103,15 +99,7 @@ export function useNoteDialogController({ note, defaultFolderId, onClose }: Cont
   const editor = useEditor(
     {
       content: baselineNote?.body_html ?? '',
-      extensions: [
-        StarterKit.configure({ link: { openOnClick: false } }),
-        Image,
-        Placeholder.configure({ placeholder: t('note_dialog.body_placeholder') }),
-        TextStyle,
-        Color,
-        FontFamily,
-        TextAlign.configure({ types: ['heading', 'paragraph'] }),
-      ],
+      extensions: noteEditorExtensions(t('note_dialog.body_placeholder')),
       editorProps: buildNoteEditorProps(handleUpload),
     },
     [],

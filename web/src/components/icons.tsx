@@ -217,6 +217,12 @@ export const I = {
   alignJustify: <path d="M3 6h18M3 12h18M3 18h18" />,
   quote: <path d="M9 7H6a2 2 0 0 0-2 2v3h4v-3zM18 7h-3a2 2 0 0 0-2 2v3h4v-3z" />,
   code: <path d="M16 18l6-6-6-6M8 6l-6 6 6 6" />,
+  codeBlock: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 10l-2 2 2 2M15 10l2 2-2 2" />
+    </>
+  ),
   image: (
     <>
       <rect x="3" y="3" width="18" height="18" rx="2" />

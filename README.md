@@ -10,7 +10,7 @@
   <img src="docs/assets/home-empty.png" alt="Foldex home — empty library, tag sidebar, search, New folder / New link" width="100%"/>
 </p>
 
-Self-hosted bookmark manager: **tags (M:N)**, **nestable folders**, click tracking via `/go/{slug}`, visual previews, rich-text **notes**, optional **change detection + Web Push**, and a full backup ZIP. Runs on your machine (Postgres + RustFS + Go + React). UI in **en / pt / es**.
+Self-hosted bookmark manager: **tags (M:N)**, **nestable folders**, click tracking via `/go/{slug}`, visual previews, rich-text **notes** with syntax-colored code, optional **change detection + Web Push**, and a full backup ZIP. Runs on your machine (Postgres + RustFS + Go + React). UI in **en / pt / es**.
 
 > Stack: **Go 1.26 (Chi · pgx) · PostgreSQL 18 · RustFS · Vite 8 + React 19 + TypeScript 7 + bun**. Invariants: [`CLAUDE.md`](CLAUDE.md).
 

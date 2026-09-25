@@ -149,6 +149,16 @@ func TestSanitize_AllowsColorSpan(t *testing.T) {
 	assert.Contains(t, got, "#ff0000")
 }
 
+func TestSanitize_KeepsACodeLanguageAndDropsAnyOtherClass(t *testing.T) {
+	got := Sanitize(`<pre><code class="language-javascript">const x = 1</code></pre>`)
+	assert.Contains(t, got, `class="language-javascript"`)
+	got = Sanitize(`<code class="language-js evil">x</code>`)
+	assert.NotContains(t, got, "class=")
+	got = Sanitize(`<span class="hljs-keyword">const</span>`)
+	assert.NotContains(t, got, "hljs-keyword")
+	assert.Contains(t, got, "const")
+}
+
 func TestSanitize_AllowsFontFamily(t *testing.T) {
 	got := Sanitize(`<span style="font-family: Georgia, serif">serif</span>`)
 	assert.Contains(t, got, "font-family")

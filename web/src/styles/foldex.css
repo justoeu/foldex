@@ -3955,13 +3955,8 @@ button.fx-drawer-backdrop {
   font-family: var(--fx-mono); font-size: 0.86em; padding: 1px 5px; border-radius: 4px;
   background: var(--fx-accent-soft); color: var(--fx-accent-3);
 }
-/* A code BLOCK scrolls inside itself. Wrapping code changes what it says. */
-.fx-noteview-content pre {
-  margin: 10px 0; padding: 10px 12px; border-radius: 10px;
-  background: var(--fx-surface-3); border: 1px solid var(--fx-border);
-  overflow-x: auto;
-}
-.fx-noteview-content pre code { background: none; padding: 0; color: inherit; }
+/* A code BLOCK scrolls inside itself. Token colors live in overrides.css,
+   which loads after this file and paints the dark surface. */
 .fx-noteview-content hr { border: 0; border-top: 1px solid var(--fx-border); margin: 16px 0; }
 
 /* The card's read affordance is a <button> now, and `.fx-shell button` would

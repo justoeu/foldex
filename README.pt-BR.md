@@ -10,7 +10,7 @@
   <img src="docs/assets/home-empty.png" alt="Home do Foldex — biblioteca vazia, sidebar de tags, busca, Nova pasta / Novo link" width="100%"/>
 </p>
 
-Gerenciador de bookmarks self-hosted: **tags (M:N)**, **pastas aninháveis**, cliques via `/go/{slug}`, previews visuais, **notas** em rich-text, **detecção de mudança + Web Push** opcional e backup ZIP. Roda na sua máquina (Postgres + RustFS + Go + React). UI em **en / pt / es**.
+Gerenciador de bookmarks self-hosted: **tags (M:N)**, **pastas aninháveis**, cliques via `/go/{slug}`, previews visuais, **notas** em rich-text com código colorido, **detecção de mudança + Web Push** opcional e backup ZIP. Roda na sua máquina (Postgres + RustFS + Go + React). UI em **en / pt / es**.
 
 > Stack: **Go 1.26 (Chi · pgx) · PostgreSQL 18 · RustFS · Vite 8 + React 19 + TypeScript 7 + bun**. Invariantes: [`CLAUDE.md`](CLAUDE.md).
 

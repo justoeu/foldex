@@ -15,7 +15,7 @@ function makeFakeEditor() {
   const methods = [
     'focus', 'toggleBold', 'toggleItalic', 'toggleUnderline', 'toggleStrike',
     'toggleHeading', 'toggleBulletList', 'toggleOrderedList', 'setTextAlign',
-    'toggleBlockquote', 'toggleCode', 'setColor', 'setFontFamily', 'unsetFontFamily',
+    'toggleBlockquote', 'toggleCode', 'toggleCodeBlock', 'setColor', 'setFontFamily', 'unsetFontFamily',
     'setLink', 'unsetLink', 'extendMarkRange',
   ]
   for (const m of methods) {
@@ -92,6 +92,7 @@ describe('NoteToolbar', () => {
     await user.click(screen.getByLabelText(/justify/i))
     await user.click(screen.getByLabelText(/quote|blockquote/i))
     await user.click(screen.getByLabelText(/inline code|^code$/i))
+    await user.click(screen.getByLabelText(/^coding$/i))
     expect(fake.calls).toEqual(expect.arrayContaining([
       'toggleItalic',
       'toggleUnderline',
@@ -104,6 +105,7 @@ describe('NoteToolbar', () => {
       'setTextAlign("justify")',
       'toggleBlockquote',
       'toggleCode',
+      'toggleCodeBlock',
     ]))
   })
 

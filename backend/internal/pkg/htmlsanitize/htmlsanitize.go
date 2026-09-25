@@ -31,6 +31,9 @@ var (
 	// Font stacks are a comma-separated list of family names — letters, digits,
 	// spaces, hyphens and quotes only. Blocks parentheses (url(), expression()).
 	fontFamilyValue = regexp.MustCompile(`^[a-zA-Z0-9 ,"'\-]+$`)
+	// The code-block language hint. One class, no spaces, so it cannot carry
+	// a second token or a style.
+	codeLanguageClass = regexp.MustCompile(`^language-[a-z0-9_+#-]+$`)
 )
 
 // policy is an explicit allowlist matching exactly what the Tiptap editor
@@ -87,6 +90,7 @@ func newPolicy() *bluemonday.Policy {
 	p.AllowAttrs("src").OnElements("img")
 	p.AllowAttrs("alt").OnElements("img")
 	p.AllowAttrs("width", "height").Matching(numericAttr).OnElements("img")
+	p.AllowAttrs("class").Matching(codeLanguageClass).OnElements("code")
 
 	// Applies to every URL-bearing attribute the policy recognizes (href,
 	// src, ...) — deliberately excludes "data" and "javascript".

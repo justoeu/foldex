@@ -130,6 +130,9 @@ export function NoteToolbar({ editor, onInsertImage }: Props) {
       <Btn label={t('note_toolbar.code')} active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}>
         <Icon d={I.code} size={15} />
       </Btn>
+      <Btn label={t('note_toolbar.code_block')} active={editor.isActive('codeBlock')} onClick={() => editor.chain().focus().toggleCodeBlock().run()}>
+        <Icon d={I.codeBlock} size={15} />
+      </Btn>
       <Btn label={t('note_toolbar.link')} active={editor.isActive('link')} onClick={setLink}>
         <Icon d={I.link} size={15} />
       </Btn>

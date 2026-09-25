@@ -1306,19 +1306,73 @@ html.fx-dark { background: #0E1014; }
   border-radius: 8px;
   margin: 8px 0;
 }
-.fx-tiptap .ProseMirror pre {
-  background: var(--fx-surface-3);
-  border-radius: 6px;
-  padding: 10px 12px;
-  overflow-x: auto;
-}
 .fx-tiptap .ProseMirror code {
-  background: var(--fx-surface-3);
+  background: var(--fx-accent-soft);
+  color: var(--fx-accent-3);
   border-radius: 4px;
   padding: 1px 4px;
   font-family: var(--fx-mono);
   font-size: 12px;
 }
+.fx-tiptap .ProseMirror pre,
+.fx-noteview-content pre {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #171a21;
+  border: 1px solid color-mix(in srgb, #89ddff 28%, #171a21);
+  color: #e6e8ee;
+  overflow-x: auto;
+  font-family: var(--fx-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.fx-tiptap .ProseMirror pre code,
+.fx-noteview-content pre code {
+  background: none;
+  color: inherit;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+}
+.fx-tiptap .ProseMirror pre .hljs-keyword,
+.fx-noteview-content pre .hljs-keyword,
+.fx-tiptap .ProseMirror pre .hljs-selector-tag,
+.fx-noteview-content pre .hljs-selector-tag { color: #c792ea; }
+.fx-tiptap .ProseMirror pre .hljs-string,
+.fx-noteview-content pre .hljs-string,
+.fx-tiptap .ProseMirror pre .hljs-regexp,
+.fx-noteview-content pre .hljs-regexp { color: #c3e88d; }
+.fx-tiptap .ProseMirror pre .hljs-number,
+.fx-noteview-content pre .hljs-number,
+.fx-tiptap .ProseMirror pre .hljs-literal,
+.fx-noteview-content pre .hljs-literal { color: #f78c6c; }
+.fx-tiptap .ProseMirror pre .hljs-comment,
+.fx-noteview-content pre .hljs-comment,
+.fx-tiptap .ProseMirror pre .hljs-quote,
+.fx-noteview-content pre .hljs-quote { color: #8b95a5; font-style: italic; }
+.fx-tiptap .ProseMirror pre .hljs-title,
+.fx-noteview-content pre .hljs-title,
+.fx-tiptap .ProseMirror pre .hljs-section,
+.fx-noteview-content pre .hljs-section,
+.fx-tiptap .ProseMirror pre .hljs-function,
+.fx-noteview-content pre .hljs-function { color: #82aaff; }
+.fx-tiptap .ProseMirror pre .hljs-attr,
+.fx-noteview-content pre .hljs-attr,
+.fx-tiptap .ProseMirror pre .hljs-attribute,
+.fx-noteview-content pre .hljs-attribute,
+.fx-tiptap .ProseMirror pre .hljs-variable,
+.fx-noteview-content pre .hljs-variable { color: #ffcb6b; }
+.fx-tiptap .ProseMirror pre .hljs-built_in,
+.fx-noteview-content pre .hljs-built_in,
+.fx-tiptap .ProseMirror pre .hljs-type,
+.fx-noteview-content pre .hljs-type,
+.fx-tiptap .ProseMirror pre .hljs-name,
+.fx-noteview-content pre .hljs-name { color: #ffcb6b; }
+.fx-tiptap .ProseMirror pre .hljs-meta,
+.fx-noteview-content pre .hljs-meta,
+.fx-tiptap .ProseMirror pre .hljs-symbol,
+.fx-noteview-content pre .hljs-symbol { color: #89ddff; }
 /* Rich-text block rendering so toolbar actions are visible while editing
    (markers, heading scale, quote rule). Alignment rides on the inline
    text-align style TextAlign emits — no rule needed. */

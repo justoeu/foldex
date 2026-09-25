@@ -166,6 +166,19 @@ function NoteViewBody({
   onCoverError: () => void
   t: TFunction
 }>) {
+  const bodyRef = useRef<HTMLElement>(null)
+  const html = note?.body_html ?? ''
+  useEffect(() => {
+    const node = bodyRef.current
+    if (!node || !html.includes('<pre')) return
+    let cancelled = false
+    import('./noteLowlight').then(({ paintNoteCode }) => {
+      if (!cancelled) paintNoteCode(node)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [html])
   if (isError) {
     return (
       <div className="fx-noteview-empty">
@@ -211,6 +224,7 @@ function NoteViewBody({
         </div>
       )}
       <article
+        ref={bodyRef}
         className="fx-noteview-content"
         dangerouslySetInnerHTML={{ __html: note.body_html }}
       />

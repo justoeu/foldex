@@ -14,6 +14,25 @@ export default defineConfig(({ mode }) => {
     define: {
       __FOLDEX_BUILD_DATE__: JSON.stringify(buildDate),
     },
+    resolve: {
+      // TipTap's ProseMirror peers otherwise install a second prosemirror-model.
+      // Enter then throws "multiple versions of prosemirror-model were loaded"
+      // because Fragment rejects a node built by the other copy.
+      dedupe: [
+        'prosemirror-commands',
+        'prosemirror-dropcursor',
+        'prosemirror-gapcursor',
+        'prosemirror-history',
+        'prosemirror-inputrules',
+        'prosemirror-keymap',
+        'prosemirror-model',
+        'prosemirror-schema-list',
+        'prosemirror-state',
+        'prosemirror-tables',
+        'prosemirror-transform',
+        'prosemirror-view',
+      ],
+    },
     plugins: [
       react(),
       VitePWA({
