@@ -47,6 +47,8 @@ func linkObjectID(key string) (prefix string, id int64, suffix string, ok bool) 
 		prefix = "screenshots/"
 	case strings.HasPrefix(key, "images/"):
 		prefix = "images/"
+	case strings.HasPrefix(key, "favicons/"):
+		prefix = "favicons/"
 	default:
 		return "", 0, "", false
 	}

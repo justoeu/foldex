@@ -62,7 +62,7 @@ type ObjectInfo struct {
 
 // File prefixes inside the bucket that backups should cover. "notes/" holds
 // inline images uploaded through the note rich-text editor.
-var bucketPrefixes = []string{"screenshots/", "images/", notesPrefix}
+var bucketPrefixes = []string{"screenshots/", "images/", "favicons/", notesPrefix}
 
 // foldexVersion is overridden at build time via -ldflags. Empty string means
 // "unknown" and is left out of the manifest.

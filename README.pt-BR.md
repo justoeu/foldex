@@ -34,7 +34,7 @@ HTTPS em `:9444` usa mkcert no dev — ver [`docs/ARCHITECTURE.md`](docs/ARCHITE
 ## O que vem
 
 - Links e notas no mesmo grid (tags, pastas, pin, busca)
-- Previews OG / favicon / screenshot
+- Previews OG / favicon / screenshot, gravados no RustFS e servidos pelo app
 - Senha por pasta e senha master de recuperação
 - Import/export: Netscape HTML, JSON, ZIP completo (DB + imagens)
 - Extensão MV3 + paleta (`⌥K`)

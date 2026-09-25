@@ -34,7 +34,7 @@ HTTPS on `:9444` uses mkcert locally — see [`docs/ARCHITECTURE.md`](docs/ARCHI
 ## What you get
 
 - Links + notes in one grid (tags, folders, pin, search)
-- OG / favicon / screenshot previews
+- OG / favicon / screenshot previews, stored in RustFS and served by the app
 - Per-folder passwords and a master recovery password
 - Import/export: Netscape HTML, JSON, full ZIP (DB + images)
 - MV3 extension + palette (`⌥K`)

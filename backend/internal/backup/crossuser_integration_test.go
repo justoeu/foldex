@@ -432,6 +432,39 @@ func TestRestore_RealignsImagesPrefixToo(t *testing.T) {
 	assert.True(t, ok)
 }
 
+func TestRestore_RealignsFaviconPrefix(t *testing.T) {
+	pool := testdb.Shared(t)
+	ctx := context.Background()
+	bucket := newStubBucket()
+	svc := backup.NewService(pool, bucket, discardLogger())
+
+	uid := testdb.SeedUser(t, pool, "favicon-backup@test.local", "editor")
+	lrepo := links.NewRepository(pool)
+	l, err := lrepo.Create(ctx, uid, links.CreateInput{URL: "https://icon.example", Title: "Icon"})
+	require.NoError(t, err)
+	const suffix = ".a1b2c3d4-5555-4666-8777-888899990000.jpg"
+	oldKey := fmt.Sprintf("favicons/%d%s", l.ID, suffix)
+	bucket.objs[oldKey] = []byte("site-icon")
+	_, err = pool.Exec(ctx, `UPDATE link SET favicon_url = $1 WHERE id = $2 AND user_id = $3`,
+		"/api/files/"+oldKey, l.ID, int64(uid))
+	require.NoError(t, err)
+
+	zr := exportToReader(t, svc, uid)
+	_, err = svc.Restore(ctx, uid, zr, backup.ModeWipe)
+	require.NoError(t, err)
+
+	var newID int64
+	var faviconURL string
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT id, COALESCE(favicon_url,'') FROM link WHERE user_id = $1 AND url = 'https://icon.example'`,
+		int64(uid)).Scan(&newID, &faviconURL))
+	newKey := fmt.Sprintf("favicons/%d%s", newID, suffix)
+	assert.Equal(t, "/api/files/"+newKey, faviconURL)
+	assert.Equal(t, []byte("site-icon"), bucket.objs[newKey])
+	_, oldStillThere := bucket.objs[oldKey]
+	assert.False(t, oldStillThere)
+}
+
 func TestRestore_PreservesVersionedScreenshotSuffix(t *testing.T) {
 	pool := testdb.Shared(t)
 	ctx := context.Background()

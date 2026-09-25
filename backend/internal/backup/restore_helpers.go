@@ -227,14 +227,16 @@ func restoreNoteMediaRefs(ctx context.Context, tx pgx.Tx, uid authctx.UserID, sn
 	return notemedia.RestoreRefs(ctx, tx, uid, keys, refs)
 }
 
-// realignLinkImageURLs points every restored link's og_image_url at its OWN id.
+// realignLinkImageURLs points every restored link's og_image_url and
+// favicon_url at its OWN id.
 //
-// Link images live at an id-derived key (`/api/files/images/{id}.*`), and no
-// restore mode preserves ids any more (ADR-30) — so a row inserted with the
-// snapshot's og_image_url verbatim names an id that is now somebody else's row,
-// or nobody's. applyFiles writes the object under the NEW id; without this pass
-// the row would point at the old key, which wipe mode has just deleted. The
-// result was a restore that completed "successfully" with every image broken.
+// Link images live at an id-derived key (`/api/files/images/{id}.*`, and the
+// same shape under `screenshots/` and `favicons/`), and no restore mode
+// preserves ids any more (ADR-30) — so a row inserted with the snapshot's URL
+// verbatim names an id that is now somebody else's row, or nobody's. applyFiles
+// writes the object under the NEW id; without this pass the row would point at
+// the old key, which wipe mode has just deleted. The result was a restore that
+// completed "successfully" with every image broken.
 //
 // The rewrite needs no mapping lookup because the invariant is positional: the
 // first numeric segment is always the owning row's id. Any suffix after that id
@@ -259,10 +261,14 @@ func realignLinkImageURLs(ctx context.Context, tx pgx.Tx, uid authctx.UserID, m 
         UPDATE link
         SET og_image_url = regexp_replace(og_image_url,
                                           '^/api/files/(screenshots|images)/[0-9]+\.',
-                                          '/api/files/\1/' || id || '.')
+                                          '/api/files/\1/' || id || '.'),
+            favicon_url = regexp_replace(favicon_url,
+                                         '^/api/files/favicons/[0-9]+\.',
+                                         '/api/files/favicons/' || id || '.')
         WHERE user_id = $1
           AND id = ANY($2::bigint[])
-          AND og_image_url ~ '^/api/files/(screenshots|images)/[0-9]+\.'
+          AND (og_image_url ~ '^/api/files/(screenshots|images)/[0-9]+\.'
+            OR favicon_url ~ '^/api/files/favicons/[0-9]+\.')
     `, int64(uid), ids)
 	if err != nil {
 		return fmt.Errorf("realign link image urls: %w", err)

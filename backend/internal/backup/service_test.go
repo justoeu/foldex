@@ -133,8 +133,10 @@ func TestHasAllowedPrefix(t *testing.T) {
 	}{
 		{"screenshots/1.png", true},
 		{"images/42.jpg", true},
+		{"favicons/42.a1b2c3d4-5555-4666-8777-888899990000.jpg", true},
 		{"screenshots/", true},
 		{"images/", true},
+		{"favicons/", true},
 		{"other/1.png", false},
 		{"", false},
 		{"/screenshots/1.png", false}, // leading slash

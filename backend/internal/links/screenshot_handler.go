@@ -30,10 +30,11 @@ import (
 const (
 	prefixScreenshots = "screenshots/"
 	prefixImages      = "images/"
+	prefixFavicons    = "favicons/"
 	prefixNotes       = "notes/"
 )
 
-var allowedFilePrefixes = []string{prefixScreenshots, prefixImages, prefixNotes}
+var allowedFilePrefixes = []string{prefixScreenshots, prefixImages, prefixFavicons, prefixNotes}
 
 // Screenshotter captures a URL and returns PNG bytes.
 type Screenshotter interface {
@@ -363,13 +364,13 @@ func (h *ScreenshotHandler) proxyFile(w http.ResponseWriter, r *http.Request, ke
 // nothing about ownership. The two families are gated differently because they
 // are reachable differently:
 //
-//   - screenshots/{id}.ext and images/{id}.ext embed a LINK id drawn from a
-//     dense BIGSERIAL space, so they are trivially enumerable. They are gated on
-//     the caller owning that link. A foreign or absent link is reported as the
-//     same 404 the object-store miss returns, so the endpoint never
-//     distinguishes "someone else's image" from "no image" (the 404-not-403 rule
-//     in CLAUDE.md §4 applies to object keys for the same reason it applies to
-//     rows).
+//   - screenshots/{id}.ext, images/{id}.ext and favicons/{id}.ext embed a LINK
+//     id drawn from a dense BIGSERIAL space, so they are trivially enumerable.
+//     They are gated on the caller owning that link. A foreign or absent link
+//     is reported as the same 404 the object-store miss returns, so the
+//     endpoint never distinguishes "someone else's image" from "no image"
+//     (the 404-not-403 rule in CLAUDE.md §4 applies to object keys for the
+//     same reason it applies to rows).
 //   - notes/{uuid}.ext is intentionally a public READ locator: the session-less
 //     /n/{slug} page renders body_html and its browser has no principal. The URL
 //     grants no mutation authority; uploads/deletes are governed separately by
@@ -382,7 +383,7 @@ func (h *ScreenshotHandler) authorizeKey(ctx context.Context, key string) error 
 			return nil
 		}
 		return notFound
-	case strings.HasPrefix(key, prefixScreenshots), strings.HasPrefix(key, prefixImages):
+	case strings.HasPrefix(key, prefixScreenshots), strings.HasPrefix(key, prefixImages), strings.HasPrefix(key, prefixFavicons):
 		id, ok := linkKeyID(key)
 		if !ok {
 			// Nothing under these prefixes is written with a non-numeric name,
@@ -605,9 +606,13 @@ func (h *ScreenshotHandler) DeleteImage(w http.ResponseWriter, r *http.Request) 
 // healMissingObject re-arms the preview worker for a link-derived key whose
 // object is gone.
 //
-// Only `screenshots/` and `images/` reach the worker: a `notes/` key names
+// Only `screenshots/` and `images/` reach the worker. A `notes/` key names
 // user-uploaded media that nothing can regenerate, so clearing a reference to
-// it would delete the only record that the image was ever there.
+// it would delete the only record that the image was ever there. A `favicons/`
+// key is also left alone: the heal writes `og_image_url`, and clearing the
+// cover because the icon is gone would discard bytes that are still stored.
+// An empty favicon is already a finished preview, so re-pending would not
+// download the icon again.
 //
 // Every failure is logged and swallowed. This runs on a READ that has already
 // decided its answer — the client gets the same 404 either way — and turning a

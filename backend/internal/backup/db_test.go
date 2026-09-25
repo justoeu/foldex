@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -77,6 +78,7 @@ func TestRemapFileKey(t *testing.T) {
 		{"screenshots/123.png", "screenshots/456.png", true},
 		{"screenshots/123.550e8400-e29b-41d4-a716-446655440000.jpg", "screenshots/456.550e8400-e29b-41d4-a716-446655440000.jpg", true},
 		{"images/123.jpg", "images/456.jpg", true},
+		{"favicons/123.550e8400-e29b-41d4-a716-446655440000.jpg", "favicons/456.550e8400-e29b-41d4-a716-446655440000.jpg", true},
 		{"screenshots/999.png", "screenshots/999.png", false}, // no mapping
 		{"other/123.png", "other/123.png", false},             // unknown prefix
 		{"screenshots/notanumber.png", "screenshots/notanumber.png", false},
@@ -112,6 +114,11 @@ func TestRemapFileKey_IdentityStillCountsAsMapped(t *testing.T) {
 	got, ok = m.remapFileKey("screenshots/8.png")
 	assert.Equal(t, "screenshots/8.png", got)
 	assert.False(t, ok, "an unmapped id must be refused so applyFiles drops the entry")
+}
+
+func TestRealignLinkImageURLs_EmptyMappingDoesNothing(t *testing.T) {
+	err := realignLinkImageURLs(context.Background(), nil, 1, newIDMapping())
+	assert.NoError(t, err)
 }
 
 // TestSnapshot_Sanitize is the security-boundary guard: a snapshot loaded

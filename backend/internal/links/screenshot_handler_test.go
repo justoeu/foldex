@@ -751,6 +751,24 @@ func TestProxyFile_Success(t *testing.T) {
 	assert.Equal(t, fakePNG("IMG_CONTENT"), w.Body.Bytes())
 }
 
+func TestProxyFile_ServesOwnedFavicon(t *testing.T) {
+	const key = "favicons/42.a1b2c3d4-5555-4666-8777-888899990000.jpg"
+	up := newFakeUploader()
+	up.uploaded[key] = fakePNG("ICON")
+	repo := newFakeRepo()
+	repo.links[42] = Link{ID: 42}
+	r, _, _ := buildRouter(t, &fakeScreenshotter{}, up, repo)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/files/"+key, nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "image/png", w.Header().Get("Content-Type"))
+	assert.Equal(t, "private, max-age=86400", w.Header().Get("Cache-Control"))
+	assert.Equal(t, fakePNG("ICON"), w.Body.Bytes())
+}
+
 func TestProxyFile_NotFound(t *testing.T) {
 	sc := &fakeScreenshotter{}
 	up := newFakeUploader()
@@ -911,6 +929,7 @@ func TestIsAllowedKey(t *testing.T) {
 	}{
 		{"screenshots/1.png", true},
 		{"images/42.jpg", true},
+		{"favicons/42.a1b2c3d4-5555-4666-8777-888899990000.jpg", true},
 		{"notes/3f2504e0-4f89-11d3-9a0c-0305e82c3301.png", true},
 		{"", false},
 		{"/etc/passwd", false},
@@ -1297,12 +1316,18 @@ func TestProxyFile_ForeignLinkKeyIs404(t *testing.T) {
 	up := newFakeUploader()
 	up.uploaded["screenshots/77.png"] = fakePNG("SECRET")
 	up.uploaded["images/78.png"] = fakePNG("ALSO_SECRET")
+	up.uploaded["favicons/79.a1b2c3d4-5555-4666-8777-888899990000.jpg"] = fakePNG("ALSO_SECRET")
 	repo := newFakeRepo()
 	repo.ownedBy(77, otherUser, Link{ID: 77})
 	repo.ownedBy(78, otherUser, Link{ID: 78})
+	repo.ownedBy(79, otherUser, Link{ID: 79})
 	r, _, _ := buildRouter(t, &fakeScreenshotter{}, up, repo)
 
-	for _, key := range []string{"screenshots/77.png", "images/78.png"} {
+	for _, key := range []string{
+		"screenshots/77.png",
+		"images/78.png",
+		"favicons/79.a1b2c3d4-5555-4666-8777-888899990000.jpg",
+	} {
 		req := httptest.NewRequest(http.MethodGet, "/api/files/"+key, nil)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
@@ -1531,4 +1556,58 @@ func TestProxyFile_MissingNoteMediaIsNotHealed(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.Empty(t, repo.invalidated)
 	assert.Empty(t, enq.ids)
+}
+
+// A missing favicon is a 404 for the icon only. Clearing og_image_url here
+// would discard a cover that is still in the bucket, and an empty favicon is
+// already a settled preview, so re-pending would not download the icon again.
+func TestProxyFile_MissingFaviconDoesNotClearTheCover(t *testing.T) {
+	up := newFakeUploader()
+	repo := newFakeRepo()
+	repo.links[42] = Link{ID: 42}
+	repo.invalidateOK = true
+	r, enq := buildHealRouter(t, up, repo)
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/files/favicons/42.a1b2c3d4-5555-4666-8777-888899990000.jpg", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Empty(t, repo.invalidated)
+	assert.Empty(t, enq.ids)
+}
+
+func TestProxyFile_UnparseableFaviconIsNotFound(t *testing.T) {
+	r, _, _ := buildRouter(t, &fakeScreenshotter{}, newFakeUploader(), newFakeRepo())
+	for _, path := range []string{
+		"/api/files/favicons/not-an-id.jpg",
+		"/api/files/notes/not-a-uuid.png",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusNotFound, w.Code, path)
+	}
+}
+
+func TestAuthorizeKey_UnknownPrefixIsNotFound(t *testing.T) {
+	h := &ScreenshotHandler{repo: newFakeRepo(), logger: newTestLogger()}
+	err := h.authorizeKey(context.Background(), "other/1.png")
+	require.Error(t, err)
+}
+
+func TestHealMissingObject_UnparseableKeyAndRepoErrorDoNotEnqueue(t *testing.T) {
+	repo := newFakeRepo()
+	repo.links[42] = Link{ID: 42}
+	repo.invalidateErr = errors.New("db down")
+	enq := &fakeEnqueuer{}
+	h := (&ScreenshotHandler{repo: repo, logger: newTestLogger()}).WithEnqueuer(enq)
+	ctx := authctx.WithPrincipal(context.Background(), authctx.Principal{UserID: authctxtest.DefaultUser})
+
+	h.healMissingObject(ctx, "screenshots/nope")
+	h.healMissingObject(ctx, "screenshots/42.png")
+
+	assert.Empty(t, enq.ids)
+	require.Len(t, repo.invalidated, 1)
 }

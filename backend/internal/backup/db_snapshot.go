@@ -260,7 +260,7 @@ func countConflicts(ctx context.Context, pool *pgxpool.Pool, uid authctx.UserID,
 // matches and hands out key `screenshots/9.jpg`. Requiring the path to start at
 // a string boundary or an HTML attribute delimiter means only a genuinely LOCAL
 // proxy path matches; a remote URL always carries a host character in front.
-var objectKeyRE = regexp.MustCompile(`(?:^|["'\s(=])/api/files/((?:screenshots|images)/[A-Za-z0-9._-]+)`)
+var objectKeyRE = regexp.MustCompile(`(?:^|["'\s(=])/api/files/((?:screenshots|images|favicons)/[A-Za-z0-9._-]+)`)
 
 // userObjectKeys enumerates the object-store keys referenced by uid's rows.
 //
@@ -303,14 +303,17 @@ func userObjectKeys(ctx context.Context, tx pgx.Tx, uid authctx.UserID, includeU
 func collectLinkCandidates(ctx context.Context, tx pgx.Tx, uid authctx.UserID) (map[string][]int64, error) {
 	linkCandidates := map[string][]int64{}
 	if err := scanRows(ctx, tx,
-		`SELECT id, COALESCE(og_image_url, '') FROM link WHERE user_id = $1`, []any{int64(uid)},
+		`SELECT id, COALESCE(og_image_url, ''), COALESCE(favicon_url, '') FROM link WHERE user_id = $1`, []any{int64(uid)},
 		func(rows pgx.Rows) error {
 			var id int64
-			var u string
-			if err := rows.Scan(&id, &u); err != nil {
+			var og, favicon string
+			if err := rows.Scan(&id, &og, &favicon); err != nil {
 				return err
 			}
-			return recordLinkCandidateURLs(u, linkCandidates)
+			if err := recordLinkCandidateURLs(og, linkCandidates); err != nil {
+				return err
+			}
+			return recordLinkCandidateURLs(favicon, linkCandidates)
 		}); err != nil {
 		return nil, fmt.Errorf("link object keys: %w", err)
 	}
