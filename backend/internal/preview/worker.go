@@ -46,6 +46,7 @@ type previewRepository interface {
 	SystemUpdateOGImage(context.Context, int64, string, time.Time, int64) (bool, error)
 	SystemFinishScreenshotFallback(context.Context, int64, time.Time, int64) (bool, error)
 	SystemPendingPreviews(context.Context, int) ([]links.PreviewWork, error)
+	SystemPendRemotePreviews(context.Context, int) error
 }
 
 type previewJob struct {
@@ -335,7 +336,8 @@ func (w *Worker) loadPendingPreview(ctx context.Context, job previewJob) (links.
 }
 
 func (w *Worker) shortCircuitExistingImage(ctx context.Context, link links.PreviewWork) bool {
-	if link.OGImageURL == nil || *link.OGImageURL == "" {
+	// A remote URL must not end the job: the bytes are not in object storage yet.
+	if !localProxyURL(link.OGImageURL) || !faviconSettled(link.FaviconURL) {
 		return false
 	}
 	if _, uErr := w.repo.SystemUpdatePreviewIfUnchanged(ctx, link.ID, link.UpdatedAt, link.Generation, links.StatusOK, links.PreviewPatch{}); uErr != nil {
@@ -361,33 +363,34 @@ func (w *Worker) fetchPreview(ctx context.Context, link links.PreviewWork) (Resu
 }
 
 func (w *Worker) publishPreview(ctx context.Context, link links.PreviewWork, res Result) {
-	var favicon, ogImage, description *string
-	if res.FaviconURL != "" {
-		favicon = &res.FaviconURL
-	}
-	if res.OGImageURL != "" {
-		ogImage = &res.OGImageURL
-	}
+	var description *string
 	if res.Description != "" {
 		description = &res.Description
 	}
-	willTryScreenshot := res.OGImageURL == "" && w.screenshotter != nil && w.uploader != nil
+	favicon, og, faviconKey, ogKey := w.mirrorPreviewImages(ctx, link, res)
+	// A cover that was present but could not be stored is the same gap as a
+	// page with no og:image: the public-host screenshot fallback still applies.
+	// An existing /api/files cover is a manual upload and blocks that path.
+	willTryScreenshot := og == nil && !localProxyURL(link.OGImageURL) && w.screenshotter != nil && w.uploader != nil
 	firstStatus := links.StatusOK
 	if willTryScreenshot {
 		firstStatus = links.StatusPending
 	}
 	applied, err := w.repo.SystemUpdatePreviewIfUnchanged(ctx, link.ID, link.UpdatedAt, link.Generation, firstStatus, links.PreviewPatch{
 		Favicon:     favicon,
-		OGImage:     ogImage,
+		OGImage:     og,
 		Description: description,
 	})
 	if err != nil {
 		w.logger.Error("update preview row", "err", err)
+		w.discardUnpublished(ctx, link.ID, ogKey, faviconKey)
 		return
 	}
 	if !applied {
+		w.discardUnpublished(ctx, link.ID, ogKey, faviconKey)
 		return
 	}
+	w.retireReplacedLocals(ctx, link, og, favicon, ogKey, faviconKey)
 	w.logger.Info("preview ok", "link_id", link.ID)
 	if willTryScreenshot {
 		w.finishScreenshotFallback(ctx, link)
@@ -480,11 +483,7 @@ func (w *Worker) maybeScreenshot(ctx context.Context, id int64, pageURL string, 
 }
 
 func (w *Worker) removeFallbackObject(ctx context.Context, id int64, key string) {
-	cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), screenshotStorageTimeout)
-	defer cleanupCancel()
-	if err := w.uploader.DeleteObject(cleanupCtx, key); err != nil {
-		w.logger.Warn("screenshot fallback orphan cleanup failed", "link_id", id, "key", key, "err", err)
-	}
+	w.removeStoredObject(ctx, id, key)
 }
 
 func operationErrorReason(err error) string {
@@ -503,6 +502,9 @@ func (w *Worker) requeuePending(ctx context.Context) {
 	if limit == 0 {
 		w.requireRecovery()
 		return
+	}
+	if err := w.repo.SystemPendRemotePreviews(ctx, limit); err != nil {
+		w.logger.Warn("requeue remote images: update failed", "err", err)
 	}
 	previews, err := w.repo.SystemPendingPreviews(ctx, limit)
 	if err != nil {

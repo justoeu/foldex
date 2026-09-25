@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -41,12 +42,18 @@ func (f *fakeScreenshotter) Capture(_ context.Context, pageURL string) ([]byte, 
 	return f.payload, f.err
 }
 
+type storedUpload struct {
+	key, ct string
+	data    []byte
+}
+
 type fakeUploader struct {
 	calls int
 	last  struct {
 		key, ct string
 		data    []byte
 	}
+	uploads             []storedUpload
 	deleted             []string
 	deleteContextErrors []error
 	err                 error
@@ -60,8 +67,11 @@ type fakePreviewRepo struct {
 	getErr        error
 	getFailFrom   int
 	updates       []fakePreviewCAS
+	patches       []links.PreviewPatch
 	publications  []fakePreviewPublication
 	finishes      []fakePreviewCAS
+	remoteLimits  []int
+	rejectUpdate  bool
 }
 
 type fakePreviewCAS struct {
@@ -86,18 +96,32 @@ func (f *fakePreviewRepo) SystemGetPreview(context.Context, int64) (links.Previe
 
 func (f *fakePreviewRepo) SystemUpdatePreviewIfUnchanged(_ context.Context, id int64, updatedAt time.Time, generation int64, status links.PreviewStatus, patch links.PreviewPatch) (bool, error) {
 	f.updates = append(f.updates, fakePreviewCAS{id: id, updatedAt: updatedAt, generation: generation, status: status})
-	if !f.matchesPendingCAS(id, updatedAt, generation) {
+	f.patches = append(f.patches, patch)
+	if f.rejectUpdate || !f.matchesPendingCAS(id, updatedAt, generation) {
 		return false, nil
 	}
 	f.work.PreviewStatus = status
-	if patch.OGImage != nil && (f.work.OGImageURL == nil || *f.work.OGImageURL == "") {
-		value := *patch.OGImage
-		f.work.OGImageURL = &value
-	}
+	f.work.OGImageURL = applyPreviewColumn(f.work.OGImageURL, patch.OGImage, true)
+	f.work.FaviconURL = applyPreviewColumn(f.work.FaviconURL, patch.Favicon, false)
 	if !f.nextUpdatedAt.IsZero() {
 		f.work.UpdatedAt = f.nextUpdatedAt
 	}
 	return true, nil
+}
+
+func applyPreviewColumn(existing, next *string, manualWins bool) *string {
+	local := func(v *string) bool { return v != nil && strings.HasPrefix(*v, "/api/files/") }
+	if manualWins && local(existing) {
+		return existing
+	}
+	if next != nil && strings.HasPrefix(*next, "/api/files/") {
+		value := *next
+		return &value
+	}
+	if local(existing) {
+		return existing
+	}
+	return nil
 }
 
 func (f *fakePreviewRepo) SystemUpdateOGImage(_ context.Context, id int64, imageURL string, updatedAt time.Time, generation int64) (bool, error) {
@@ -126,6 +150,11 @@ func (f *fakePreviewRepo) SystemPendingPreviews(context.Context, int) ([]links.P
 	return f.pending, nil
 }
 
+func (f *fakePreviewRepo) SystemPendRemotePreviews(_ context.Context, limit int) error {
+	f.remoteLimits = append(f.remoteLimits, limit)
+	return nil
+}
+
 func (f *fakePreviewRepo) matchesPendingCAS(id int64, updatedAt time.Time, generation int64) bool {
 	return f.work.ID == id && f.work.UpdatedAt.Equal(updatedAt) &&
 		f.work.Generation == generation && f.work.PreviewStatus == links.StatusPending
@@ -134,6 +163,8 @@ func (f *fakePreviewRepo) matchesPendingCAS(id int64, updatedAt time.Time, gener
 func (f *fakeUploader) Upload(_ context.Context, key string, data []byte, ct string) error {
 	f.calls++
 	f.last.key, f.last.data, f.last.ct = key, data, ct
+	copied := append([]byte(nil), data...)
+	f.uploads = append(f.uploads, storedUpload{key: key, ct: ct, data: copied})
 	return f.err
 }
 
@@ -345,6 +376,354 @@ func TestWorker_ScreenshotFallbackRejectsDecodeBombWithoutPublication(t *testing
 	assert.Equal(t, links.StatusOK, repo.work.PreviewStatus)
 }
 
+func TestWorker_StoresRemoteCoverAndFaviconAsLocalFiles(t *testing.T) {
+	t.Setenv("PREVIEW_STRICT_SSRF", "0")
+	png := workerTestPNG(t)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cover.png", "/favicon.ico":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png)
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head>
+				<title>Mirrored</title>
+				<meta property="og:image" content="/cover.png">
+				<link rel="icon" href="/favicon.ico">
+			</head></html>`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	const linkID int64 = 42
+	claimAt := time.Date(2026, time.September, 25, 12, 0, 0, 0, time.UTC)
+	repo := &fakePreviewRepo{
+		work: links.PreviewWork{
+			ID: linkID, URL: srv.URL, PreviewStatus: links.StatusPending,
+			UpdatedAt: claimAt, Generation: 3,
+		},
+	}
+	uploader := &fakeUploader{}
+	shot := &fakeScreenshotter{payload: png}
+	w := NewWorker(nil, 1, 2*time.Second, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	w.repo = repo
+	trustPreviewTestServer(t, w, srv)
+	w.screenshotURLPolicy = func(context.Context, string) bool { return true }
+	w.WithScreenshotFallback(shot, uploader)
+
+	w.process(context.Background(), previewJob{id: linkID})
+
+	require.NotEmpty(t, repo.patches)
+	patch := repo.patches[len(repo.patches)-1]
+	require.NotNil(t, patch.OGImage)
+	require.NotNil(t, patch.Favicon)
+	assert.Regexp(t, `^/api/files/images/42\.[0-9a-f-]{36}\.jpg$`, *patch.OGImage)
+	assert.Regexp(t, `^/api/files/favicons/42\.[0-9a-f-]{36}\.jpg$`, *patch.Favicon)
+	assert.NotEqual(t, srv.URL+"/cover.png", *patch.OGImage)
+	assert.NotEqual(t, srv.URL+"/favicon.ico", *patch.Favicon)
+	assert.NotRegexp(t, `^https?://`, *patch.OGImage)
+	assert.NotRegexp(t, `^https?://`, *patch.Favicon)
+	require.NotNil(t, repo.work.OGImageURL)
+	assert.Equal(t, *patch.OGImage, *repo.work.OGImageURL)
+	assert.Zero(t, shot.calls, "a stored cover must not fall through to a screenshot")
+
+	var imageKey, faviconKey string
+	for _, upload := range uploader.uploads {
+		if len(upload.key) >= 7 && upload.key[:7] == "images/" {
+			imageKey = upload.key
+		}
+		if len(upload.key) >= 9 && upload.key[:9] == "favicons/" {
+			faviconKey = upload.key
+		}
+		assert.Equal(t, "image/jpeg", upload.ct)
+	}
+	assert.Regexp(t, `^images/42\.[0-9a-f-]{36}\.jpg$`, imageKey)
+	assert.Regexp(t, `^favicons/42\.[0-9a-f-]{36}\.jpg$`, faviconKey)
+	assert.Equal(t, "/api/files/"+imageKey, *patch.OGImage)
+	assert.Equal(t, "/api/files/"+faviconKey, *patch.Favicon)
+}
+
+func TestWorker_UndecodableCoverFallsThroughToScreenshotAndClearsFavicon(t *testing.T) {
+	t.Setenv("PREVIEW_STRICT_SSRF", "0")
+	png := workerTestPNG(t)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cover.png", "/favicon.ico":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("not-an-image"))
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head>
+				<title>Broken images</title>
+				<meta property="og:image" content="/cover.png">
+				<link rel="icon" href="/favicon.ico">
+			</head></html>`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	const linkID int64 = 44
+	claimAt := time.Date(2026, time.September, 25, 13, 0, 0, 0, time.UTC)
+	captureAt := claimAt.Add(time.Second)
+	repo := &fakePreviewRepo{
+		work: links.PreviewWork{
+			ID: linkID, URL: srv.URL, PreviewStatus: links.StatusPending,
+			UpdatedAt: claimAt, Generation: 5,
+		},
+		nextUpdatedAt: captureAt,
+	}
+	uploader := &fakeUploader{}
+	shot := &fakeScreenshotter{payload: png}
+	w := NewWorker(nil, 1, 2*time.Second, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	w.repo = repo
+	trustPreviewTestServer(t, w, srv)
+	w.screenshotURLPolicy = func(context.Context, string) bool { return true }
+	w.WithScreenshotFallback(shot, uploader)
+
+	w.process(context.Background(), previewJob{id: linkID})
+
+	require.Equal(t, 1, shot.calls, "a cover that does not decode must still try the screenshot fallback")
+	assert.Equal(t, srv.URL, shot.lastURL)
+	require.NotEmpty(t, repo.patches)
+	patch := repo.patches[0]
+	if patch.OGImage != nil {
+		assert.NotRegexp(t, `^https?://`, *patch.OGImage)
+		assert.NotContains(t, *patch.OGImage, srv.URL)
+	}
+	if patch.Favicon != nil {
+		assert.NotRegexp(t, `^https?://`, *patch.Favicon)
+		assert.NotContains(t, *patch.Favicon, srv.URL)
+	}
+	assert.Nil(t, repo.work.FaviconURL)
+	require.NotNil(t, repo.work.OGImageURL)
+	assert.Regexp(t, `^/api/files/screenshots/44\.[0-9a-f-]{36}\.jpg$`, *repo.work.OGImageURL)
+	assert.NotContains(t, *repo.work.OGImageURL, srv.URL)
+	require.Len(t, repo.publications, 1)
+	assert.Equal(t, *repo.work.OGImageURL, repo.publications[0].imageURL)
+	for _, upload := range uploader.uploads {
+		assert.NotContains(t, upload.key, "://")
+		if len(upload.key) >= 9 && upload.key[:9] == "favicons/" {
+			t.Fatalf("undecodable favicon must not be stored, got %s", upload.key)
+		}
+	}
+}
+
+func TestWorker_UndecodableCoverSkipsScreenshotOnPrivateHost(t *testing.T) {
+	t.Setenv("PREVIEW_STRICT_SSRF", "0")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/cover.png" || r.URL.Path == "/favicon.ico" {
+			_, _ = w.Write([]byte("not-an-image"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<html><head>
+			<meta property="og:image" content="/cover.png">
+			<link rel="icon" href="/favicon.ico">
+		</head></html>`)
+	}))
+	t.Cleanup(srv.Close)
+
+	repo := &fakePreviewRepo{work: links.PreviewWork{
+		ID: 45, URL: srv.URL, PreviewStatus: links.StatusPending,
+		UpdatedAt: time.Date(2026, time.September, 25, 14, 0, 0, 0, time.UTC), Generation: 1,
+	}}
+	shot := &fakeScreenshotter{payload: workerTestPNG(t)}
+	w := NewWorker(nil, 1, 2*time.Second, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	w.repo = repo
+	trustPreviewTestServer(t, w, srv)
+	w.screenshotURLPolicy = func(context.Context, string) bool { return false }
+	w.WithScreenshotFallback(shot, &fakeUploader{})
+
+	w.process(context.Background(), previewJob{id: 45})
+
+	assert.Zero(t, shot.calls)
+	assert.Nil(t, repo.work.OGImageURL)
+	assert.Nil(t, repo.work.FaviconURL)
+	assert.Equal(t, links.StatusOK, repo.work.PreviewStatus)
+}
+
+func TestWorker_ManualCoverWinsWhileRemoteFaviconIsMirrored(t *testing.T) {
+	t.Setenv("PREVIEW_STRICT_SSRF", "0")
+	srv := previewImagePage(t, workerTestPNG(t))
+	const linkID int64 = 42
+	manual := "/api/files/images/42.manual.jpg"
+	remoteFavicon := "https://cdn.example/fav.ico"
+	repo := &fakePreviewRepo{work: links.PreviewWork{
+		ID: linkID, URL: srv.URL, PreviewStatus: links.StatusPending,
+		OGImageURL: &manual, FaviconURL: &remoteFavicon,
+		UpdatedAt: time.Date(2026, time.September, 25, 15, 0, 0, 0, time.UTC), Generation: 2,
+	}}
+	uploader := &fakeUploader{}
+	shot := &fakeScreenshotter{payload: workerTestPNG(t)}
+	w := newPreviewTestWorker(t, srv, repo, shot, uploader)
+
+	w.process(context.Background(), previewJob{id: linkID})
+
+	assert.Zero(t, shot.calls)
+	require.NotNil(t, repo.work.OGImageURL)
+	assert.Equal(t, manual, *repo.work.OGImageURL)
+	require.NotNil(t, repo.work.FaviconURL)
+	assert.Regexp(t, `^/api/files/favicons/42\.[0-9a-f-]{36}\.jpg$`, *repo.work.FaviconURL)
+	assert.NotContains(t, uploader.deleted, "images/42.manual.jpg")
+	assert.NotContains(t, strings.Join(uploader.deleted, " "), "://")
+	assert.NotContains(t, strings.Join(uploader.deleted, " "), "cdn.example")
+}
+
+func TestWorker_ReplacesLocalFaviconOnlyAfterPublish(t *testing.T) {
+	t.Setenv("PREVIEW_STRICT_SSRF", "0")
+	srv := previewImagePage(t, workerTestPNG(t))
+	const linkID int64 = 42
+	remoteCover := "https://cdn.example/old-cover.png"
+	oldFavicon := "/api/files/favicons/42.old.jpg"
+	repo := &fakePreviewRepo{work: links.PreviewWork{
+		ID: linkID, URL: srv.URL, PreviewStatus: links.StatusPending,
+		OGImageURL: &remoteCover, FaviconURL: &oldFavicon,
+		UpdatedAt: time.Date(2026, time.September, 25, 15, 30, 0, 0, time.UTC), Generation: 2,
+	}}
+	uploader := &fakeUploader{}
+	shot := &fakeScreenshotter{payload: workerTestPNG(t)}
+	w := newPreviewTestWorker(t, srv, repo, shot, uploader)
+
+	w.process(context.Background(), previewJob{id: linkID})
+
+	assert.Zero(t, shot.calls)
+	require.NotNil(t, repo.work.OGImageURL)
+	assert.Regexp(t, `^/api/files/images/42\.[0-9a-f-]{36}\.jpg$`, *repo.work.OGImageURL)
+	require.NotNil(t, repo.work.FaviconURL)
+	assert.Regexp(t, `^/api/files/favicons/42\.[0-9a-f-]{36}\.jpg$`, *repo.work.FaviconURL)
+	assert.NotEqual(t, oldFavicon, *repo.work.FaviconURL)
+	assert.Equal(t, []string{"favicons/42.old.jpg"}, uploader.deleted)
+}
+
+func TestWorker_UnpublishedMirrorDoesNotDeletePreviousLocalFavicon(t *testing.T) {
+	t.Setenv("PREVIEW_STRICT_SSRF", "0")
+	png := workerTestPNG(t)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cover.png", "/favicon.ico":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png)
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head>
+				<meta property="og:image" content="/cover.png">
+				<link rel="icon" href="/favicon.ico">
+			</head></html>`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	oldFavicon := "/api/files/favicons/46.old.jpg"
+	remoteCover := "https://cdn.example/old-cover.png"
+	repo := &fakePreviewRepo{
+		rejectUpdate: true,
+		work: links.PreviewWork{
+			ID: 46, URL: srv.URL, PreviewStatus: links.StatusPending,
+			OGImageURL: &remoteCover, FaviconURL: &oldFavicon,
+			UpdatedAt: time.Date(2026, time.September, 25, 16, 0, 0, 0, time.UTC), Generation: 2,
+		},
+	}
+	uploader := &fakeUploader{}
+	w := NewWorker(nil, 1, 2*time.Second, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	w.repo = repo
+	trustPreviewTestServer(t, w, srv)
+	w.uploader = uploader
+
+	w.process(context.Background(), previewJob{id: 46})
+
+	require.NotEmpty(t, uploader.uploads)
+	for _, upload := range uploader.uploads {
+		assert.Contains(t, uploader.deleted, upload.key)
+	}
+	assert.NotContains(t, uploader.deleted, "favicons/46.old.jpg")
+	assert.NotContains(t, strings.Join(uploader.deleted, " "), "://")
+	require.NotNil(t, repo.work.FaviconURL)
+	assert.Equal(t, oldFavicon, *repo.work.FaviconURL)
+	require.NotNil(t, repo.work.OGImageURL)
+	assert.Equal(t, remoteCover, *repo.work.OGImageURL)
+}
+
+func TestShortCircuit_OnlyWhenCoverIsLocalAndFaviconIsSettled(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	localCover := "/api/files/images/9.jpg"
+	localFavicon := "/api/files/favicons/9.jpg"
+	remote := "https://cdn.example/a.png"
+	claim := links.PreviewWork{
+		ID: 9, URL: "http://127.0.0.1:1/", PreviewStatus: links.StatusPending,
+		UpdatedAt: time.Date(2026, time.September, 25, 17, 0, 0, 0, time.UTC), Generation: 1,
+		OGImageURL: &localCover, FaviconURL: &localFavicon,
+	}
+	repo := &fakePreviewRepo{work: claim}
+	w := NewWorker(nil, 1, time.Second, logger)
+	w.repo = repo
+	w.process(context.Background(), previewJob{id: 9, work: claim, claimed: true})
+	assert.Equal(t, links.StatusOK, repo.work.PreviewStatus)
+	assert.Equal(t, localCover, *repo.work.OGImageURL)
+
+	remoteWork := claim
+	remoteWork.OGImageURL = &remote
+	remoteWork.FaviconURL = nil
+	remoteWork.PreviewStatus = links.StatusPending
+	repo.work = remoteWork
+	w.process(context.Background(), previewJob{id: 9, work: remoteWork, claimed: true})
+	assert.Equal(t, links.StatusFailed, repo.work.PreviewStatus, "a remote cover must be fetched, not short-circuited")
+}
+
+func TestRequeuePending_PendsRemoteImagesOnlyWhileCapacityRemains(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	repo := &fakePreviewRepo{}
+	w := NewWorker(nil, 1, time.Second, logger)
+	w.repo = repo
+
+	w.requeuePending(context.Background())
+	require.Equal(t, []int{1}, repo.remoteLimits)
+	assert.LessOrEqual(t, repo.remoteLimits[0], previewRecoveryBatch)
+
+	require.NoError(t, w.Enqueue(7))
+	repo.remoteLimits = nil
+	w.requeuePending(context.Background())
+	assert.Empty(t, repo.remoteLimits)
+}
+
+func previewImagePage(t *testing.T, png []byte) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cover.png", "/favicon.ico":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png)
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head>
+				<meta property="og:image" content="/cover.png">
+				<link rel="icon" href="/favicon.ico">
+			</head></html>`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func newPreviewTestWorker(t *testing.T, srv *httptest.Server, repo *fakePreviewRepo, shot *fakeScreenshotter, uploader *fakeUploader) *Worker {
+	t.Helper()
+	w := NewWorker(nil, 1, 2*time.Second, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	w.repo = repo
+	trustPreviewTestServer(t, w, srv)
+	w.screenshotURLPolicy = func(context.Context, string) bool { return true }
+	w.WithScreenshotFallback(shot, uploader)
+	return w
+}
+
+func trustPreviewTestServer(t *testing.T, w *Worker, srv *httptest.Server) {
+	t.Helper()
+	tr, ok := w.fetcher.client.Transport.(*http.Transport)
+	require.True(t, ok)
+	peer, ok := srv.Client().Transport.(*http.Transport)
+	require.True(t, ok)
+	require.NotNil(t, peer.TLSClientConfig)
+	tr.TLSClientConfig = peer.TLSClientConfig
+}
+
 func TestProcess_RecoveryProjectionAvoidsPerItemHydration(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	imageURL := "/api/files/images/42.jpg"
@@ -381,7 +760,7 @@ func newRefillPreviewRepo(total, waveSize int, firstRelease, secondRelease, thir
 	work := make(map[int64]links.PreviewWork, total)
 	updatedAt := time.Date(2026, time.August, 16, 14, 0, 0, 0, time.UTC)
 	for id := 1; id <= total; id++ {
-		imageURL := "https://example.com/image.jpg"
+		imageURL := "/api/files/images/1.jpg"
 		work[int64(id)] = links.PreviewWork{
 			ID: int64(id), URL: "https://example.com", OGImageURL: &imageURL,
 			PreviewStatus: links.StatusPending, UpdatedAt: updatedAt, Generation: 1,
@@ -431,6 +810,10 @@ func (*refillPreviewRepo) SystemUpdateOGImage(context.Context, int64, string, ti
 
 func (*refillPreviewRepo) SystemFinishScreenshotFallback(context.Context, int64, time.Time, int64) (bool, error) {
 	return false, nil
+}
+
+func (*refillPreviewRepo) SystemPendRemotePreviews(context.Context, int) error {
+	return nil
 }
 
 func (r *refillPreviewRepo) SystemPendingPreviews(_ context.Context, limit int) ([]links.PreviewWork, error) {
@@ -718,7 +1101,7 @@ func TestWorker_EnqueueDuringStop_ReturnsErrStopped(t *testing.T) {
 // worker loop had no recover. The slot also stayed running, so that id could
 // never be scheduled again. One poisoned link must not take down /api/*.
 func TestPreviewWorker_PanicOnOneJobDoesNotKillTheProcessOrStickTheSlot(t *testing.T) {
-	img := "https://example.com/ok.jpg"
+	img := "/api/files/images/2.jpg"
 	repo := &panicOnIDPreviewRepo{
 		panicID: 1,
 		items: map[int64]links.PreviewWork{
@@ -794,6 +1177,10 @@ func (*panicOnIDPreviewRepo) SystemFinishScreenshotFallback(context.Context, int
 
 func (*panicOnIDPreviewRepo) SystemPendingPreviews(context.Context, int) ([]links.PreviewWork, error) {
 	return nil, nil
+}
+
+func (*panicOnIDPreviewRepo) SystemPendRemotePreviews(context.Context, int) error {
+	return nil
 }
 
 func (r *panicOnIDPreviewRepo) saw(id int64) bool {

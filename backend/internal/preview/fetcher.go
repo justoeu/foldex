@@ -95,6 +95,41 @@ func (f *Fetcher) GetRaw(ctx context.Context, pageURL string) ([]byte, string, e
 	return body, resp.Header.Get("Content-Type"), nil
 }
 
+// maxPreviewImageBytes is the preview worker's download cap. A larger body
+// is a failed download — the bytes are not passed to imageopt.
+const maxPreviewImageBytes = 5 << 20
+
+// GetImage downloads one image through the preview SSRF client. Callers must
+// not construct another http.Client for og:image or favicon bytes.
+func (f *Fetcher) GetImage(ctx context.Context, imageURL string) ([]byte, error) {
+	u, err := url.Parse(imageURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, fmt.Errorf("invalid url")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, imageURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", previewUserAgent)
+	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif,image/*,*/*;q=0.8")
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("fetch: %w", &HTTPStatusError{Code: resp.StatusCode})
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPreviewImageBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxPreviewImageBytes {
+		return nil, fmt.Errorf("image exceeds size cap")
+	}
+	return body, nil
+}
+
 // Fetch returns the metadata for pageURL. SSRF guard is enforced in the dialer.
 //
 // Resolution order:
