@@ -76,7 +76,27 @@ func TestLocalKey(t *testing.T) {
 	key, ok := LocalKey("/api/files/screenshots/42.version.jpg")
 	assert.True(t, ok)
 	assert.Equal(t, "screenshots/42.version.jpg", key)
-	for _, value := range []string{"https://example.com/api/files/screenshots/42.jpg", "/api/files/notes/x.jpg", "/api/files/screenshots/../x"} {
+
+	key, ok = LocalKey("/api/files/images/42.version.jpg")
+	assert.True(t, ok)
+	assert.Equal(t, "images/42.version.jpg", key)
+
+	key, ok = LocalKey("/api/files/favicons/42.a1b2c3d4-5555-4666-8777-888899990000.jpg")
+	assert.True(t, ok)
+	assert.Equal(t, "favicons/42.a1b2c3d4-5555-4666-8777-888899990000.jpg", key)
+
+	for _, value := range []string{
+		"https://example.com/api/files/screenshots/42.jpg",
+		"https://example.com/api/files/images/42.jpg",
+		"https://example.com/api/files/favicons/42.a1b2c3d4-5555-4666-8777-888899990000.jpg",
+		"/api/files/notes/x.jpg",
+		"/api/files/screenshots/../x",
+		"/api/files/images/../x",
+		"/api/files/favicons/../x",
+		"/api/files//screenshots/42.jpg",
+		"/api/files//images/42.jpg",
+		"/api/files//favicons/42.a1b2c3d4-5555-4666-8777-888899990000.jpg",
+	} {
 		_, ok := LocalKey(value)
 		assert.False(t, ok, value)
 	}
