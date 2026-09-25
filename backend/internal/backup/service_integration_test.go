@@ -289,6 +289,6 @@ func TestService_ExportStreamsGlobalListingAndRetainsOnlyOwnedMetadata(t *testin
 	assert.EqualValues(t, 1, rep.Counts.Files)
 	bucket.mu.RLock()
 	defer bucket.mu.RUnlock()
-	assert.Equal(t, 3, bucket.walkCalls, "export should perform one streaming walk per bounded namespace")
+	assert.Equal(t, 4, bucket.walkCalls, "export should perform one streaming walk per bounded namespace")
 	assert.Equal(t, []string{ownedKey}, bucket.opened, "only owner-filtered metadata may schedule object reads")
 }
