@@ -1,0 +1,61 @@
+{
+  "kind": "feature",
+  "spec": "docs/SDD-PREVIEW-IMAGES-RUSTFS.md",
+  "tasks": [
+    {
+      "id": "T-001",
+      "title": "ICO: primeira imagem regravada",
+      "slice": "internal/imageopt apenas. Sem módulo novo. ICONDIR: a primeira imagem que decodificar (PNG embutido ou bitmap DIB) entra em OptimizeForStore. O contêiner não é a saída. ICO sem imagem decodificável e SVG continuam erro. Teto 50 MP permanece.",
+      "worktree": 1,
+      "status": "DONE",
+      "tests_added": 8,
+      "red_green": true,
+      "immutability": true,
+      "depends_on": []
+    },
+    {
+      "id": "T-002",
+      "title": "LocalKey aceita favicons/",
+      "slice": "internal/linkimage apenas. LocalKey aceita /api/files/favicons/{id}.{uuid}.{ext} com as mesmas recusas de .. e barra. images/ e screenshots/ não mudam.",
+      "worktree": 2,
+      "status": "DONE",
+      "tests_added": 1,
+      "red_green": true,
+      "immutability": true,
+      "depends_on": []
+    },
+    {
+      "id": "T-003",
+      "title": "Navegador não recebe URL remota de imagem",
+      "slice": "POST /api/links/url-metadata devolve og_image_url e favicon_url vazios; título e descrição iguais. Cartão, miniatura de pasta e favicon só usam /api/files/ ou blob:. Não criar denylist de host.",
+      "worktree": 3,
+      "status": "DONE",
+      "tests_added": 28,
+      "red_green": true,
+      "immutability": true,
+      "depends_on": []
+    },
+    {
+      "id": "T-004",
+      "title": "Worker grava capa e favicon no RustFS",
+      "slice": "internal/preview e a consulta de pendências em internal/links. Mesmo Fetcher (sem http.Client novo). Capa em images/, favicon em favicons/, no máximo 5 MiB, OptimizeForStore, linkimage.Store. Nunca persistir http(s). Falha da capa cai no screenshot já existente. Falha do favicon deixa o campo vazio. Atalho só se a capa é /api/files e o favicon é local ou vazio. Linhas com URL remota viram pending em lote e a recuperação atual enfileira. Apagar objeto local anterior só depois da publicação. Documentar em docs/INVARIANTS.md e docs/ARCHITECTURE.md.",
+      "worktree": 1,
+      "status": "DONE",
+      "tests_added": 11,
+      "red_green": true,
+      "immutability": true,
+      "depends_on": ["T-001", "T-002"]
+    },
+    {
+      "id": "T-005",
+      "title": "Proxy e backup aceitam favicons/",
+      "slice": "GET /api/files/favicons/{id}.{uuid}.{ext} usa a mesma posse de link que images/. Um favicon ausente não limpa og_image_url. O backup lista favicons/, copia o objeto, remapeia o id e reescreve favicon_url.",
+      "worktree": 1,
+      "status": "DONE",
+      "tests_added": 9,
+      "red_green": true,
+      "immutability": true,
+      "depends_on": ["T-004"]
+    }
+  ]
+}

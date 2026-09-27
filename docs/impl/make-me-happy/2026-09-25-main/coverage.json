@@ -1,0 +1,6 @@
+{
+  "pct": 95.4,
+  "tool": "go test -cover",
+  "report": "/tmp/foldex-favicon-unit.out + /tmp/foldex-favicon-int.out",
+  "note": "Touched functions for the favicon proxy and backup path, unit profile OR the restore integration profile: 83/87 statements (95.4%). Uncovered lines are the pre-existing error returns in collectLinkCandidates and realignLinkImageURLs. Earlier new core (ICO decoder, mirror.go, GetImage) was 95.7%."
+}

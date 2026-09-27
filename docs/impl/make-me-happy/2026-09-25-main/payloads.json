@@ -1,0 +1,17 @@
+[
+  {
+    "name": "url-metadata",
+    "request": { "url": "https://github.com/headroomlabs-ai/headroom" },
+    "response": {
+      "title": "headroom",
+      "description": "example",
+      "favicon_url": "",
+      "og_image_url": ""
+    }
+  },
+  {
+    "name": "link após o worker",
+    "og_image_url": "/api/files/images/42.6f1c0b2e-1111-4222-8333-444455556666.jpg",
+    "favicon_url": "/api/files/favicons/42.a1b2c3d4-5555-4666-8777-888899990000.jpg"
+  }
+]

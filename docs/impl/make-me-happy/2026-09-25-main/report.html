@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>foldex · make-me-happy</title>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, theme: "dark" });
+</script>
+<style>
+  :root { --bg:#0b1220; --panel:#111827; --text:#e5e7eb; --muted:#9ca3af; --border:#374151; --ok:#22c55e; --bad:#ef4444; --accent:#38bdf8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: ui-sans-serif, system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding:1.25rem 2rem; border-bottom:1px solid var(--border); display:flex; gap:1rem; align-items:center; flex-wrap:wrap; }
+  h1 { margin:0; font-size:1.25rem; }
+  .pill { border:1px solid var(--border); border-radius:999px; padding:.2rem .7rem; font-size:.85rem; }
+  .pill.ok { border-color: var(--ok); color: var(--ok); }
+  .pill.bad { border-color: var(--bad); color: var(--bad); }
+  nav { display:flex; gap:.5rem; padding: .75rem 2rem; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  nav button { background:transparent; color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:.35rem .8rem; cursor:pointer; }
+  nav button[aria-selected="true"] { color:var(--text); border-color:var(--accent); }
+  main { padding:1.5rem 2rem 3rem; max-width:1100px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:1rem 1.2rem; margin: .8rem 0; }
+  table { width:100%; border-collapse: collapse; }
+  th, td { text-align:left; padding:.4rem .5rem; border-bottom:1px solid var(--border); font-size:.9rem; }
+  pre, .md { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size:.85rem; }
+  .muted { color: var(--muted); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
+  @media (max-width: 800px) { .grid2 { grid-template-columns:1fr; } }
+  .panel { display:none; }
+  .panel.active { display:block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>make-me-happy</h1>
+  <span class="pill">App <strong>foldex</strong></span>
+  <span class="pill">Branch <code>main</code></span>
+  <span class="pill">feature</span>
+  <span class="pill ok">Score <strong>10</strong> / 10</span>
+  <span class="pill ok">Coverage <strong>95.4</strong>% (piso 95)</span>
+</header>
+<nav>
+  <button data-tab="sdd" aria-selected="true">sdd</button>
+  <button data-tab="impl" aria-selected="false">impl</button>
+  <button data-tab="fluxo" aria-selected="false">fluxo</button>
+  <button data-tab="payloads" aria-selected="false">payloads</button>
+  <button data-tab="testes" aria-selected="false">testes</button>
+  <button data-tab="review" aria-selected="false">review</button>
+  <button data-tab="score" aria-selected="false">score</button>
+</nav>
+<main>
+  <section class="panel active" id="sdd">
+    <div class="card"><h2>SDD / spec</h2>
+      <p class="muted">docs/SDD-PREVIEW-IMAGES-RUSTFS.md</p>
+      <div class="md"># Resumo — imagens de preview no RustFS
+
+O worker baixa capa e favicon com o cliente seguro que já busca o HTML, regrava e grava no RustFS. A linha e o cartão só conhecem `/api/files/…`.
+
+Capa em `images/`. Favicon em `favicons/`. ICO: primeira imagem interna, depois a mesma regravação. SVG não entra. Falha da capa não guarda URL remota e tenta o screenshot atual. Falha do favicon deixa o campo vazio.
+
+Linhas que ainda apontam para `http(s)` voltam a `pending` em lote, pela fila que já existe. Quem já é local não é reprocessado. Metadados de criação não devolvem URL de imagem. Sem endpoint novo e sem cliente HTTP novo.
+</div>
+    </div>
+  </section>
+  <section class="panel" id="impl">
+    <div class="card"><h2>O que foi implementado</h2>
+      <table>
+        <thead><tr><th>id</th><th>task</th><th>status</th><th>tests</th><th>red→green</th><th>immut.</th><th>wt</th></tr></thead>
+        <tbody><tr>
+  <td><code>T-001</code></td>
+  <td>ICO: primeira imagem regravada</td>
+  <td>DONE</td>
+  <td>8</td>
+  <td>yes</td>
+  <td>yes</td>
+  <td>1</td>
+</tr><tr>
+  <td><code>T-002</code></td>
+  <td>LocalKey aceita favicons/</td>
+  <td>DONE</td>
+  <td>1</td>
+  <td>yes</td>
+  <td>yes</td>
+  <td>2</td>
+</tr><tr>
+  <td><code>T-003</code></td>
+  <td>Navegador não recebe URL remota de imagem</td>
+  <td>DONE</td>
+  <td>28</td>
+  <td>yes</td>
+  <td>yes</td>
+  <td>3</td>
+</tr><tr>
+  <td><code>T-004</code></td>
+  <td>Worker grava capa e favicon no RustFS</td>
+  <td>DONE</td>
+  <td>11</td>
+  <td>yes</td>
+  <td>yes</td>
+  <td>1</td>
+</tr><tr>
+  <td><code>T-005</code></td>
+  <td>Proxy e backup aceitam favicons/</td>
+  <td>DONE</td>
+  <td>9</td>
+  <td>yes</td>
+  <td>yes</td>
+  <td>1</td>
+</tr></tbody>
+      </table>
+    </div>
+  </section>
+  <section class="panel" id="fluxo">
+    <div class="card"><h2>Fluxo e impacto</h2>
+      <pre class="mermaid">flowchart TD
+  html[Worker busca o HTML no cliente seguro] --> urls[Resolve og:image e favicon]
+  urls --> dl[Baixa cada URL no mesmo cliente, teto 5 MiB]
+  dl --> dec{Decodifica?}
+  dec -->|ICO| ico[Primeira imagem de dentro]
+  ico --> opt[OptimizeForStore]
+  dec -->|JPEG PNG GIF WebP| opt
+  dec -->|não| fail[Não grava a URL remota]
+  opt --> store[linkimage.Store no RustFS]
+  store --> row["Linha fica /api/files/…"]
+  fail -->|capa| shot[Screenshot já existente, se o host for público]
+  fail -->|favicon| empty[favicon_url vazio]
+  shot --> row
+  old[Linha antiga com https] --> pending[Marca pending em lote]
+  pending --> html
+</pre>
+    </div>
+  </section>
+  <section class="panel" id="payloads">
+    <h2>Payloads de teste</h2>
+    
+  <article class="card">
+    <h3>url-metadata</h3>
+    <p class="muted"></p>
+    <div class="grid2">
+      <div><h4>entrada</h4><pre>{
+  &quot;url&quot;: &quot;https://github.com/headroomlabs-ai/headroom&quot;
+}</pre></div>
+      <div><h4>saída</h4><pre>{
+  &quot;title&quot;: &quot;headroom&quot;,
+  &quot;description&quot;: &quot;example&quot;,
+  &quot;favicon_url&quot;: &quot;&quot;,
+  &quot;og_image_url&quot;: &quot;&quot;
+}</pre></div>
+    </div>
+  </article>
+  <article class="card">
+    <h3>link após o worker</h3>
+    <p class="muted"></p>
+    <div class="grid2">
+      <div><h4>entrada</h4><pre></pre></div>
+      <div><h4>saída</h4><pre></pre></div>
+    </div>
+  </article>
+  </section>
+  <section class="panel" id="testes">
+    <div class="card">
+      <h2>Resultado dos testes</h2>
+      <p>cmd: <code>cd backend &amp;&amp; go test ./internal/preview/ ./internal/linkimage/ ./internal/links/</code> — n/a</p>
+      <p>imutabilidade: green — preview.TestWorker_ManualCoverWinsWhileRemoteFaviconIsMirrored, imageopt.TestOptimizeForStore_SVGStillRejected, imageopt.TestUploadMIMEs_ExcludeICOAndSVG, preview.TestWorker_ScreenshotFallbackPersistsOptimizedPublicCapture, preview.TestWorker_StoresRemoteCoverAndFaviconAsLocalFiles, links.TestFetchURLMetadata_Success</p>
+      <p>cobertura: 95.4% via go test -cover — piso 95% ok</p>
+      <pre></pre>
+    </div>
+  </section>
+  <section class="panel" id="review">
+    <div class="card"><h2>Standards</h2><div class="md"># Standards — `feature/preview-images-rustfs` (re-review)
+
+Scope: `fb56fff…HEAD`, including `7e2687f`. Sources: CLAUDE.md §4/§7, AGENTS.md, Fowler ch.3. Uncommitted account UI and the service worker are out of scope.
+
+## (a) Documented standards
+
+**No hard breach.**
+
+- **INV-050 / INV-188.** `favicons/` uses the same `authorizeKey` branch as `images/` and `screenshots/`: numeric link id, `AssertOwned`, foreign or absent → 404 `not_found`. `healMissingObject` still runs only for `screenshots/` and `images/`, and only after `ports.IsObjectNotFound`. A missing icon never calls `InvalidateMissingPreview`, so it cannot null `og_image_url`. INV-081’s conditional update stays on the cover URL. The new prefix is `Cache-Control: private`, not the public note-media policy (INV-106).
+- **INV-001.** New backup reads use `WHERE user_id = $1`. `realignLinkImageURLs` rewrites only the caller’s new ids. Preview SQL stays in `repository_system.go` under `System*`, which INV-001 already allows for that sweep.
+- **INV-077 / no second client.** Unchanged: `GetImage` uses `Fetcher.client`. This commit adds no client, no CRUD service, and no `net/http` import in a repository.
+- **§3 / §7.** README (en and pt-BR), ARCHITECTURE, INV-188, and the TASKS log now say the proxy serves `favicons/` and that backup lists, remaps, and realigns them. New comments say why (enumerable BIGSERIAL, heal writes the cover, wipe deletes the old key).
+
+**Non-hard:** `objectKeyRE` and `realignLinkImageURLs` still say the worker stores `&lt;meta og:image&gt;` verbatim. INV-188 forbids that. The `^/api/files/` anchor those comments defend is still right for unswept and restored rows (§7 stale why, not a guarded invariant).
+
+## (b) Fowler (judgement only)
+
+- **Duplicated Code:** `favicons/` is spelled in `LocalKey`, `ownedLinkImageKey`, `allowedFilePrefixes`, `linkObjectID`, `bucketPrefixes`, `objectKeyRE`, and the realign SQL. That split is what let the worker store icons the proxy and backup ignored. One Go slice cannot feed the SQL or the regex. The gates now match.
+- **Mysterious Name:** `recordLinkCandidateURLs`’s parameter is still `ogImageURL` while the new caller also passes `favicon_url`.
+
+Not unsafe or unreviewable.
+
+VERDICT: APPROVE
+</div></div>
+    <div class="card"><h2>Spec</h2><div class="md"># Spec review — SDD-PREVIEW-IMAGES-RUSTFS
+
+Re-review of `fb56fff…HEAD` (`9fc3f2b`). Spec read from disk after the backup amendment. No product code edited.
+
+## (a) Missing or partial
+
+None.
+
+&gt; &quot;O backup que já existe lista `favicons/` do mesmo jeito que `images/` e `screenshots/`. O ZIP leva o objeto, a restauração remapeia o id e reescreve `favicon_url`.&quot;
+
+`bucketPrefixes`, `objectKeyRE`, and `linkObjectID` include `favicons/` next to `images/` and `screenshots/`. Export reads `favicon_url` with the same candidate scan as `og_image_url`, and `listOwnedObjects` walks that prefix, so the ZIP carries the object. `remapFileKey` writes it under the new link id. `realignLinkImageURLs` rewrites `favicon_url` to `/api/files/favicons/{newId}.…`. `TestRestore_RealignsFaviconPrefix` checks that URL, the bytes at the new key, and that wipe removed the old key.
+
+&gt; &quot;O proxy entrega `GET /api/files/favicons/…` com a mesma posse de link que `images/`.&quot;
+
+`allowedFilePrefixes` and `authorizeKey` put `favicons/` on the link-id branch (`AssertOwned`, 404).
+
+&gt; &quot;Esta feature não alarga o sentinela.&quot;
+
+`healMissingObject` returns unless the key is `screenshots/` or `images/`. A missing favicon does not clear `og_image_url`.
+
+The other in-scope lines still hold: one preview `Fetcher` and a 5 MiB cap, `OptimizeForStore` (ICO unwrapped inside `imageopt`, container not stored, SVG still rejected), `linkimage.Store` prefixes, `LocalKey`, no persisted `http(s)`, bounded remote sweep, short-circuit only when the cover is local and the favicon is local or empty, screenshot only when the cover was not stored, a failed favicon does not keep a remote URL or take a screenshot, the previous local key is deleted only after publish, SPA `src` is `/api/files/` or `blob:`, metadata image fields are blank, and INV-188 plus the ARCHITECTURE preview section record that contract.
+
+Validate still warns only from `og_image_url`. The spec does not ask for that warning. Completeness is the object in the ZIP, which export already does.
+
+## (b) Not asked for
+
+None. Backup and the favicon proxy are the lines quoted above. README, CLAUDE.md, and TASKS.md only restate that contract.
+
+## (c) Wrong versus the spec
+
+None. Favicon realign keeps the `.{uuid}.{ext}` suffix, the persisted shape `/api/files/favicons/{id}.{uuid}.{ext}`.
+
+VERDICT: APPROVE
+</div></div>
+    <div class="card"><h2>Correctness</h2><div class="md"># Correctness — `feature/preview-images-rustfs`
+
+Scope: `fb56fff…7e2687f`. The prior REJECT was `GET /api/files/favicons/` answering 400 and a restore that kept the old id with no object. `7e2687f` closes both.
+
+## Previous blockers
+
+- **Read.** `allowedFilePrefixes` and `authorizeKey` include `favicons/` (`screenshot_handler.go`). Ownership is the same `AssertOwned` gate as `images/` and `screenshots/`. `TestProxyFile_ServesOwnedFavicon` returns 200 and the stored bytes. `TestProxyFile_ForeignLinkKeyIs404` covers a foreign favicon. The card, folder tile, and rapid view paint through `storedImageSrc`, which accepts `/api/files/…`. The service worker treats every `/api/files/` path the same.
+
+- **Restore.** `bucketPrefixes`, `objectKeyRE`, `linkObjectID`, and `remapFileKey` include `favicons/`. `realignLinkImageURLs` rewrites `favicon_url` to the new row id and keeps the suffix. Wipe lists those keys via `userObjectKeys` before delete. `TestRestore_RealignsFaviconPrefix` (parent: pass) asserts the new URL, the bytes at `favicons/{newId}{suffix}`, and that the old key is gone. `TestRemapFileKey` and `TestRecordLinkCandidateURLs_FaviconKeyIsOwnedLikeAnImage` lock the unit path. A remote URL that only contains the path is still not an owned key.
+
+## Hunt
+
+No remaining path stores a favicon the card cannot read, and no restore mode leaves the new row on the old id without the object. A missing favicon still does not clear `og_image_url` (`TestProxyFile_MissingFaviconDoesNotClearTheCover`); that matches INV-081 (do not widen the sentinel). `stats.ObjectKeys` still lists only `screenshots/` and `images/`, so `/api/stats/storage` undercounts favicon bytes. It does not serve or restore them.
+
+## Checklist
+
+T-001…T-005 are DONE and in the diff (`89d9db4`, `360209e`, `5031aa1`, `be83cdc`, `7e2687f`). Each has real asserts (`tests_added` 8, 1, 28, 11, 9), not empty checks. The immutability suite is green for this feature (six neighbour tests; not a refactor missing characterization). Slices merged, then `7e2687f` only. `coverage.json` pct is 95.4 (83/87).
+
+VERDICT: APPROVE
+</div></div>
+  </section>
+  <section class="panel" id="score">
+    <div class="card">
+      <h2>Score 10 / 10 — pode fechar</h2>
+      <p class="muted">95.4% &gt;= 95%</p>
+      <table>
+        <thead><tr><th>gate</th><th></th><th>detalhe</th></tr></thead>
+        <tbody><tr>
+  <td>tasks</td>
+  <td>✓</td>
+  <td>5 DONE</td>
+</tr><tr>
+  <td>red-green</td>
+  <td>✓</td>
+  <td>each DONE has tests_added&gt;=1 and red_green</td>
+</tr><tr>
+  <td>immutability</td>
+  <td>✓</td>
+  <td>preview.TestWorker_ManualCoverWinsWhileRemoteFaviconIsMirrored, imageopt.TestOptimizeForStore_SVGStillRejected, imageopt.TestUploadMIMEs_ExcludeICOAndSVG, preview.TestWorker_ScreenshotFallbackPersistsOptimizedPublicCapture, preview.TestWorker_StoresRemoteCoverAndFaviconAsLocalFiles, links.TestFetchURLMetadata_Success</td>
+</tr><tr>
+  <td>review</td>
+  <td>✓</td>
+  <td>standards=APPROVE spec=APPROVE correctness=APPROVE</td>
+</tr><tr>
+  <td>worktrees</td>
+  <td>✓</td>
+  <td>3/3 merged+removed</td>
+</tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+  const buttons = [...document.querySelectorAll('nav button')];
+  const panels = [...document.querySelectorAll('.panel')];
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((x) => x.setAttribute('aria-selected', x === b ? 'true' : 'false'));
+    panels.forEach((p) => p.classList.toggle('active', p.id === b.dataset.tab));
+  }));
+</script>
+</body>
+</html>

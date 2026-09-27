@@ -1,0 +1,15 @@
+flowchart TD
+  html[Worker busca o HTML no cliente seguro] --> urls[Resolve og:image e favicon]
+  urls --> dl[Baixa cada URL no mesmo cliente, teto 5 MiB]
+  dl --> dec{Decodifica?}
+  dec -->|ICO| ico[Primeira imagem de dentro]
+  ico --> opt[OptimizeForStore]
+  dec -->|JPEG PNG GIF WebP| opt
+  dec -->|não| fail[Não grava a URL remota]
+  opt --> store[linkimage.Store no RustFS]
+  store --> row["Linha fica /api/files/…"]
+  fail -->|capa| shot[Screenshot já existente, se o host for público]
+  fail -->|favicon| empty[favicon_url vazio]
+  shot --> row
+  old[Linha antiga com https] --> pending[Marca pending em lote]
+  pending --> html

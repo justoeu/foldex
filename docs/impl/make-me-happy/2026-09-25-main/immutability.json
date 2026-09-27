@@ -1,0 +1,12 @@
+{
+  "suite": [
+    "preview.TestWorker_ManualCoverWinsWhileRemoteFaviconIsMirrored",
+    "imageopt.TestOptimizeForStore_SVGStillRejected",
+    "imageopt.TestUploadMIMEs_ExcludeICOAndSVG",
+    "preview.TestWorker_ScreenshotFallbackPersistsOptimizedPublicCapture",
+    "preview.TestWorker_StoresRemoteCoverAndFaviconAsLocalFiles",
+    "links.TestFetchURLMetadata_Success"
+  ],
+  "green": true,
+  "tasks_covered": ["T-001", "T-002", "T-003", "T-004"]
+}

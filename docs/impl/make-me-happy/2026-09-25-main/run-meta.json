@@ -1,0 +1,15 @@
+{
+  "app": "foldex",
+  "branch": "main",
+  "head": "fb56fff",
+  "kind": "feature",
+  "loop": "full",
+  "worktree_n": 3,
+  "spec": "docs/SDD-PREVIEW-IMAGES-RUSTFS.md",
+  "spec_status": "confirmed",
+  "status": "closed",
+  "next_step": "closed",
+  "into": "feature/preview-images-rustfs",
+  "test_cmd": "cd backend && go test ./internal/preview/ ./internal/linkimage/ ./internal/links/",
+  "note": "Pack novo. Os packs abertos de 2026-09-18 e 2026-09-14 ficam onde estão; não há worktree mmh para abandonar."
+}

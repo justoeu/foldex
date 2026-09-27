@@ -1,0 +1,39 @@
+{
+  "score": 10,
+  "max": 10,
+  "coverage": {
+    "pct": 95.4,
+    "floor": 95,
+    "tool": "go test -cover",
+    "ok": true,
+    "detail": "95.4% >= 95%"
+  },
+  "closable": true,
+  "gates": [
+    {
+      "id": "tasks",
+      "ok": true,
+      "detail": "5 DONE"
+    },
+    {
+      "id": "red-green",
+      "ok": true,
+      "detail": "each DONE has tests_added>=1 and red_green"
+    },
+    {
+      "id": "immutability",
+      "ok": true,
+      "detail": "preview.TestWorker_ManualCoverWinsWhileRemoteFaviconIsMirrored, imageopt.TestOptimizeForStore_SVGStillRejected, imageopt.TestUploadMIMEs_ExcludeICOAndSVG, preview.TestWorker_ScreenshotFallbackPersistsOptimizedPublicCapture, preview.TestWorker_StoresRemoteCoverAndFaviconAsLocalFiles, links.TestFetchURLMetadata_Success"
+    },
+    {
+      "id": "review",
+      "ok": true,
+      "detail": "standards=APPROVE spec=APPROVE correctness=APPROVE"
+    },
+    {
+      "id": "worktrees",
+      "ok": true,
+      "detail": "3/3 merged+removed"
+    }
+  ]
+}
