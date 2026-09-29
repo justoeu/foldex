@@ -494,7 +494,7 @@ Reversibilidade honesta: **schema volta, dados de identidade não.** Todo `app_u
 |---|---|---|---|
 | `GET` | `/api/auth/bootstrap-status` | — | `{needs_bootstrap}`. Único vazamento: se a instância já foi configurada. |
 | `POST` | `/api/auth/bootstrap` | — | Reivindica o admin placeholder. Recusa se já houver conta `active`. |
-| `GET` | `/api/auth/me` | opcional | **Sempre 200.** `{status: anonymous\|setup_required\|twofa_pending\|authenticated, ...}` |
+| `GET` | `/api/auth/me` | opcional | **200 quando o handler roda.** Fila cheia: `503 overloaded` (INV-189), nunca 401. `{status: anonymous\|setup_required\|twofa_pending\|authenticated, ...}` |
 | `POST` | `/api/auth/login` | — | Senha. Devolve sessão **ou** estado de 2FA pendente. |
 | `POST` | `/api/auth/logout` | sessão | Sempre 204, mesmo para sessão já morta. |
 | `POST` | `/api/auth/logout-all` | sessão + CSRF | Revoga todas as famílias, incrementa `token_version`. |
@@ -502,7 +502,7 @@ Reversibilidade honesta: **schema volta, dados de identidade não.** Todo `app_u
 | `GET` | `/api/auth/sessions` | sessão | Lista as sessões vivas do próprio usuário. |
 | `DELETE` | `/api/auth/sessions/{id}` | sessão + CSRF | Revoga uma. |
 
-**`GET /api/auth/me` devolver 200 para anônimo é contrato, não detalhe.** Um 401 ali recursaria no interceptor de refresh do axios a cada boot frio do SPA.
+**`GET /api/auth/me` devolver 200 para anônimo é contrato, não detalhe.** Um 401 ali recursaria no interceptor de refresh do axios a cada boot frio do SPA. Um 503 da fila de admissão é o backend ocupado: o SPA trata o erro como instância inalcançável e mantém a sessão que já estava viva.
 
 ```jsonc
 // 200 — anônimo
@@ -526,7 +526,7 @@ Reversibilidade honesta: **schema volta, dados de identidade não.** Todo `app_u
 
 | Método | Rota | Auth | Notas |
 |---|---|---|---|
-| `POST` | `/api/auth/password/forgot` | — | **Sempre 202.** Envia só se a conta existir e estiver ativa. |
+| `POST` | `/api/auth/password/forgot` | — | **202 quando o handler roda**, nos três canais. Fila cheia: o mesmo `503 overloaded` das outras rotas. Envia só se a conta existir e estiver ativa. |
 | `POST` | `/api/auth/password/reset` | token | Consome o token; revoga todas as sessões. |
 | `POST` | `/api/auth/password/change` | sessão + CSRF | Exige senha atual. Revoga as demais sessões. |
 | `POST` | `/api/auth/password/set` | sessão + CSRF + step-up | Conta Google-only readquire senha. Saída de lockout (§7.5). |
@@ -865,7 +865,7 @@ defer func() {
 
 Um piso elimina o sinal enquanto exceder o pior caso de trabalho real. Jitter só adiciona variância, que o atacante remove com média sobre amostras repetidas.
 
-`/password/forgot` sempre `202`. `POST /invites/lookup` recebe o token no body, faz lookup `sha256` em tempo constante e devolve `404` no miss, sem nenhuma query por e-mail; assim o token não entra no path nem no access log.
+`/password/forgot` responde 202 quando o handler roda; fila cheia é o 503 compartilhado da admissão. `POST /invites/lookup` recebe o token no body, faz lookup `sha256` em tempo constante e devolve `404` no miss, sem nenhuma query por e-mail; assim o token não entra no path nem no access log.
 
 `internal/pkg/logsafe` ganha redação para `password`, `code`, `recovery_code`, `token`, `refresh_token`, `access_token`, `code_verifier`, `state`, `secret_base32` e `sub`, e passa a logar `user_id` em vez de e-mail em nível info.
 

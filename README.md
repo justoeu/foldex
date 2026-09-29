@@ -39,6 +39,7 @@ HTTPS on `:9444` uses mkcert locally — see [`docs/ARCHITECTURE.md`](docs/ARCHI
 - Import/export: Netscape HTML, JSON, full ZIP (DB + images)
 - MV3 extension + palette (`⌥K`)
 - Multi-user (sessions, 2FA, Google, RBAC) — on by default
+- Under database pressure the API answers `503 overloaded` within a second instead of holding the browser until its 30s timeout
 - Scheduled off-site backups (dump, restore drill, object mirror, per-user ZIPs) — artifacts downloadable by the instance owner, opt-in
 
 Native browser bookmarks are simpler if you have a handful of links in one browser. Foldex pays off with cross-browser access, telemetry, and two-axis organization.

@@ -21,10 +21,12 @@ import (
 	"foldex/internal/importer"
 	"foldex/internal/links"
 	"foldex/internal/notes"
+	"foldex/internal/pkg/admission"
 	"foldex/internal/pkg/authctx"
 	"foldex/internal/pkg/authgate"
 	"foldex/internal/pkg/httperr"
 	"foldex/internal/pkg/logsafe"
+	"foldex/internal/pkg/resourcebudget"
 	"foldex/internal/redirect"
 	"foldex/internal/roleperm"
 	"foldex/internal/settings"
@@ -125,7 +127,16 @@ func newFileHandler(d Deps, linksRepo *links.Repository) *links.ScreenshotHandle
 		WithEnqueuer(d.Worker)
 }
 
-func publicShareRoutes(r chi.Router, d Deps, linksRepo *links.Repository, notesRepo *notes.Repository, fileHandler *links.ScreenshotHandler) {
+// dbAdmission is the HTTP half of the pgx pool. One gate covers /api and
+// the public share routes so neither queue can fill the pool on its own.
+func dbAdmission() func(http.Handler) http.Handler {
+	return admission.Middleware(
+		resourcebudget.HTTPHeadroom(resourcebudget.PoolMaxConns),
+		resourcebudget.AdmissionWait,
+	)
+}
+
+func publicShareRoutes(r chi.Router, d Deps, linksRepo *links.Repository, notesRepo *notes.Repository, fileHandler *links.ScreenshotHandler, admit func(http.Handler) http.Handler) {
 	r.Group(func(pub chi.Router) {
 		// /n/ and /go/ resolve viewer-scoped: the owner's session keeps them
 		// working, everyone else needs the row's explicit public opt-in. The
@@ -133,6 +144,11 @@ func publicShareRoutes(r chi.Router, d Deps, linksRepo *links.Repository, notesR
 		// caller, and a shared cache must not serve one caller another's.
 		// Under AUTH_ENABLED=0 the bootstrap principal plays the viewer, per
 		// that escape hatch's "whoever reaches the port owns the library".
+		// The slot is taken before Optional. A resolve error there is no
+		// principal, so a saturated pool would serve the public view to a
+		// signed-in owner. The 503 answers first. Cookie clearing lives on
+		// Authenticate, on the content stack.
+		pub.Use(admit)
 		pub.Use(auth.VaryCookie)
 		if d.Config.AuthEnabled {
 			pub.Use(d.AuthMiddleware.Optional)
@@ -148,8 +164,9 @@ func publicShareRoutes(r chi.Router, d Deps, linksRepo *links.Repository, notesR
 	}
 }
 
-func mountAPI(r chi.Router, d Deps, grants authgate.Grants, linksRepo *links.Repository, notesRepo *notes.Repository, fileHandler *links.ScreenshotHandler) {
+func mountAPI(r chi.Router, d Deps, grants authgate.Grants, linksRepo *links.Repository, notesRepo *notes.Repository, fileHandler *links.ScreenshotHandler, admit func(http.Handler) http.Handler) {
 	r.Route("/api", func(api chi.Router) {
+		api.Use(admit)
 		api.Use(auth.VaryCookie)
 		if d.AuthHandler != nil {
 			api.Route("/auth", d.AuthHandler.Mount)

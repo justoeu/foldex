@@ -152,8 +152,9 @@ func New(d Deps) http.Handler {
 	linksRepo := links.NewRepository(d.Pool)
 	notesRepo := notes.NewRepository(d.Pool).WithStorage(d.Storage).WithLogger(d.Logger)
 	fileHandler := newFileHandler(d, linksRepo)
-	publicShareRoutes(r, d, linksRepo, notesRepo, fileHandler)
-	mountAPI(r, d, grants, linksRepo, notesRepo, fileHandler)
+	admit := dbAdmission()
+	publicShareRoutes(r, d, linksRepo, notesRepo, fileHandler, admit)
+	mountAPI(r, d, grants, linksRepo, notesRepo, fileHandler, admit)
 	return r
 }
 

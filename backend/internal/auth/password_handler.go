@@ -25,12 +25,15 @@ type forgotPasswordInput struct {
 	Locale *string `json:"locale"`
 }
 
-// ForgotPassword ALWAYS answers 202.
+// ForgotPassword answers 202 for every outcome this function reaches.
 //
-// Not "usually" — always, including for an unknown address, a disabled account,
+// Not "usually" — including for an unknown address, a disabled account,
 // a Google-only account and a request refused by the rate limiter. The endpoint
 // is otherwise a perfect account-existence oracle, and unlike login there is no
-// password to slow an attacker down: they would simply enumerate.
+// password to slow an attacker down: they would simply enumerate. The admission
+// gate may answer 503 overloaded before this function runs. That body is the
+// one every saturated route gets, so a full queue is not an existence oracle
+// either. This function does not grow a second status of its own.
 //
 // The uniformity has to hold on THREE channels, and each one broke a naive
 // implementation somewhere:

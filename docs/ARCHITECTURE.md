@@ -349,6 +349,8 @@ LIMIT $3 OFFSET $4;
 
 ## API surface
 
+Quando a metade HTTP do pool está ocupada (8 de 16 conexões), um pedido a `/api`, `/go` ou `/n` espera no máximo 1 segundo por uma vaga e responde `503` com `{"error":{"code":"overloaded","message":"the server is busy; try again shortly"}}` e `Retry-After: 1`. Quem já entrou termina. `GET /api/files/notes/*` está no router raiz, fora desse grupo, e não entra na fila. `GET /api/auth/me` e `POST /api/auth/password/forgot` entram: o 200 e o 202 valem quando o handler roda; fila cheia é esse mesmo 503, nunca 401 e nunca um corpo distinto (INV-029, INV-042). `/healthz` e `/metrics` não entram nessa fila (INV-189).
+
 | Grupo  | Método | Path                                  | Propósito                                          |
 |--------|--------|---------------------------------------|----------------------------------------------------|
 | Entries| GET    | `/api/entries`                        | Projeção read-only e owner-scoped de links+notes via `UNION ALL`; mesmos filtros, sort e paginação do grid. |

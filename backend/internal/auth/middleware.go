@@ -140,11 +140,16 @@ func (m *Middleware) touch(ctx context.Context, p authctx.Principal) {
 // Optional resolves a principal when one is present but never rejects for the
 // LACK of one.
 //
-// /api/auth/me needs it because that endpoint's contract is "always 200" — a
-// 401 there would recurse through the SPA's refresh interceptor on every cold
-// boot: me → 401 → refresh → me → 401 … The 2FA enrollment routes need it
-// because they serve two callers: a signed-in user adding a factor, and an
-// admin mid-login who has only a pre-auth challenge.
+// /api/auth/me needs it because that endpoint's contract is "200 once the
+// handler runs" — a 401 there would recurse through the SPA's refresh
+// interceptor on every cold boot: me → 401 → refresh → me → 401 …
+// The admission gate's 503 stays in front of this middleware on purpose.
+// A resolve error here continues with no principal and leaves the cookie
+// alone, so Me answers 200 anonymous, and the SPA treats that body as a
+// real sign-out. The 503 takes the unreachable path, which keeps a live
+// session. The 2FA enrollment routes need it because they serve two
+// callers: a signed-in user adding a factor, and an admin mid-login who
+// has only a pre-auth challenge.
 //
 // It DOES reject on a failed CSRF check. Not rejecting would make "optional
 // authentication" a way to mount an unsafe verb outside CSRF protection

@@ -1,5 +1,7 @@
 package resourcebudget
 
+import "time"
+
 // BackgroundWorkerConcurrency is the per-pool ceiling for outbound background
 // work. Each constructor applies it independently as defense in depth.
 const BackgroundWorkerConcurrency = 8
@@ -7,6 +9,16 @@ const BackgroundWorkerConcurrency = 8
 // PoolMaxConns is the backend pgx ceiling (internal/db). Preview and
 // change-check together may take at most half, so HTTP keeps ≥50%.
 const PoolMaxConns = 16
+
+// AdmissionWait is how long an HTTP request may wait for a free slot in
+// the HTTP half of the pool before the server answers 503.
+//
+// Those slots are HTTPHeadroom. At the drain measured on that budget, about
+// 150 requests finish per second, so one second of waiting is a queue of
+// about 150. A longer wait is the client timeout wearing a server-shaped
+// costume: the handler that already holds a connection finishes in
+// milliseconds, and the waiter is what has to fail. The holder is not cancelled.
+const AdmissionWait = time.Second
 
 // HTTPHeadroom is the connection budget reserved for request handling:
 // at least half of the pool, rounded down.

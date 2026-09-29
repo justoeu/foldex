@@ -779,8 +779,12 @@ func (h *Handler) notifyReuse(ctx context.Context, uid authctx.UserID, r *http.R
 // Me / sessions / password
 // ─────────────────────────────────────────────────────────────────────
 
-// Me is ALWAYS 200. See SDD §4.1 — a 401 here would recurse through the SPA's
-// refresh interceptor on every cold boot.
+// Me answers 200 for anonymous, setup, pending and authenticated callers.
+// A 401 here would recurse through the SPA's refresh interceptor on every
+// cold boot (SDD §4.1). A database error on the reads below is 500.
+// The admission gate answers 503 before Optional. This handler stays behind
+// that gate: a resolve error becomes the anonymous 200 below, and the SPA
+// treats that body as a real sign-out.
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	p, ok := authctx.FromContext(r.Context())
 	if !ok {

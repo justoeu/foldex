@@ -87,6 +87,7 @@ Uma linha = uma regra. O **porquê**, a consequência observada e o detalhe est�
 - **API tokens are scoped to CONTENT, and the scope is enforced by middleware, not by discipline** → [INV-023](docs/INVARIANTS.md#inv-023)
 - **A cota da API autenticada é por PRINCIPAL, conta só escrita, e não isenta ninguém** → [INV-181](docs/INVARIANTS.md#inv-181) | guard: `TestAPIQuota_TwoPrincipalsHaveIndependentBudgets`, `TestAPIQuota_TheOwnerIsNotExempt`, `TestExpensiveRoutes_EveryPatternNamesARouteTheRouterMounts`, `TestWiring_APIQuotaRefusesAWriteLoopThroughTheRealRouter`, `TestAPIQuota_ExportGetChargesTheExpensiveBucket`, `TestExport_SecondConcurrentRequestIs429AndRowCeilingHolds`
   ↳ Por rota, um laço espalhado por vinte endpoints fica dentro do limite em cada um e segura o pool inteiro; `attemptlimit` não serve porque conta falhas consecutivas e `CommitSuccess` zera o contador.
+- **A fila do pool HTTP espera no máximo 1s e responde 503; quem já tem vaga termina, e /healthz fica de fora** → [INV-189](docs/INVARIANTS.md#inv-189) | guard: `TestAdmission_AFullGateAnswers503AndLetsTheHolderFinish`, `TestAdmission_CancelWhileWaitingDoesNotRunTheHandler`, `TestAdmissionBudgetMatchesTheMeasuredQueue`
 - **O clique público é coalescido em MEMÓRIA, por visitante hasheado, e a supressão nunca alcança o redirect** → [INV-182](docs/INVARIANTS.md#inv-182) | guard: `TestClickCoalesce_ARepeatVisitWritesOneRowAndStillRedirects`, `TestClickCoalesce_TheMapNeverExceedsItsCeiling`, `TestWiring_RepeatClicksFromOneVisitorWriteOneRowAndStillRedirect`
   ↳ Sem teto, o coalescedor é o novo alvo: o atacante enche o mapa em vez do `click_log`.
 - **`/go/{42}` and `/n/{42}` are OFF by default** → [INV-024](docs/INVARIANTS.md#inv-024)
@@ -94,7 +95,7 @@ Uma linha = uma regra. O **porquê**, a consequência observada e o detalhe est�
 - **"May this factor be removed?" is answered in ONE place** → [INV-026](docs/INVARIANTS.md#inv-026)
 - **A session step-up accepts TOTP, a recovery code or a mailed code, and the proof is VERIFIED without being spent** → [INV-027](docs/INVARIANTS.md#inv-027)
 - **Recovery codes and six-digit e-mail OTPs use keyed, context-bound digests and remain single-use by conditional UPDATE** → [INV-028](docs/INVARIANTS.md#inv-028)
-- **`POST /api/auth/password/forgot` ALWAYS answers 202, on three channels** → [INV-029](docs/INVARIANTS.md#inv-029)
+- **`POST /api/auth/password/forgot` answers 202 on three channels once the handler runs; a full queue is 503 overloaded (INV-189), never a distinct body** → [INV-029](docs/INVARIANTS.md#inv-029)
 - **Auth mail is written to a TRANSACTIONAL OUTBOX, in the same transaction as the credential it carries** → [INV-030](docs/INVARIANTS.md#inv-030)
 - **The mail TRANSPORT is pluggable, and only the sink changes** → [INV-031](docs/INVARIANTS.md#inv-031) | guard: `TestRun_NonSMTPDriverRefusesToBoot`
 - **Every auth e-mail renders from an embedded template at DELIVERY time, in the recipient's locale** → [INV-035](docs/INVARIANTS.md#inv-035) | guard: `TestLinklessMessagesCannotBeGivenALink`, `TestEveryLinkCarryingMessageRendersItsLinkInBothArms`
@@ -104,7 +105,7 @@ Uma linha = uma regra. O **porquê**, a consequência observada e o detalhe est�
 - **Sessions are opaque tokens stored as sha256, and the CSRF header is checked against the SESSION ROW** → [INV-039](docs/INVARIANTS.md#inv-039)
 - **Refresh rotation runs in ONE `SERIALIZABLE` transaction, and a replayed token kills the whole FAMILY** → [INV-040](docs/INVARIANTS.md#inv-040) | guard: `TestRefresh_GraceSiblingInheritsFamilyAndAbsoluteCeiling`
 - **Login is byte-identical for unknown e-mail, wrong password, disabled account and per-account lockout** → [INV-041](docs/INVARIANTS.md#inv-041) | guard: `TestLogin_FailuresAreByteIdentical`, `TestLogin_AccountLockoutDoesNotDistinguishAnAliasFromAStranger`
-- **`/api/auth/me` ALWAYS answers 200** → [INV-042](docs/INVARIANTS.md#inv-042)
+- **`/api/auth/me` answers 200 once the handler runs; a full queue is 503 overloaded (INV-189), never 401** → [INV-042](docs/INVARIANTS.md#inv-042)
 - **A non-admin gets 404 from `/api/admin/*`, not 403** → [INV-043](docs/INVARIANTS.md#inv-043)
 - **No API call may leave the instance with zero active administrators** → [INV-044](docs/INVARIANTS.md#inv-044)
 - **RBAC is four roles and a permission matrix, and content stays private per account** → [INV-045](docs/INVARIANTS.md#inv-045)

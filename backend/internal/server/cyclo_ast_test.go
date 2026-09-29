@@ -47,6 +47,30 @@ func TestRouterMountCharter(t *testing.T) {
 				"%s routes %s but does not Use/With RejectAPIToken", fn.Name.Name, route)
 		}
 	})
+	t.Run("admission gate wraps API and public reads before auth", func(t *testing.T) {
+		api := routeCallback(productionFunc(t, "mountAPI"), "/api")
+		require.NotNil(t, api, "/api must mount via Route callback")
+		require.True(t, litUses(api, "admit"), "/api must Use admit before authentication")
+		assert.Less(t, identPosIn(api, "admit"), identPosIn(api, "principalStack"),
+			"admit must wrap /api before the principal stack — a full pool reported as 401 clears the session")
+
+		pub := productionFunc(t, "publicShareRoutes")
+		group := groupCallback(pub)
+		require.NotNil(t, group, "public share routes must mount inside Group")
+		require.True(t, litUses(group, "admit"), "the public group must Use admit")
+		assert.Less(t, identPosIn(group, "admit"), identPosIn(group, "Optional"),
+			"admit must wrap /go and /n before Optional — the function parameter sits above both and cannot prove the order")
+		assert.Less(t, identPosIn(api, "admit"), identPosIn(api, "Mount"),
+			"admit must wrap /api/auth — Mount is the auth surface inside that callback")
+
+		front := productionFunc(t, "mountFrontDoor")
+		assert.False(t, fnUses(front, "admit"), "/healthz and /metrics must stay outside the admission gate")
+
+		budget := productionFunc(t, "dbAdmission")
+		require.NotNil(t, budget)
+		assert.True(t, funcMentions(budget, "HTTPHeadroom"))
+		assert.True(t, funcMentions(budget, "AdmissionWait"))
+	})
 	t.Run("RequireAdmin wraps /admin before RejectAPIToken", func(t *testing.T) {
 		fn := funcRouting(t, decls, "/admin")
 		admin := routeCallback(fn, "/admin")
@@ -131,6 +155,39 @@ func fnHasRoute(fn *ast.FuncDecl, route string) bool {
 
 func fnUses(fn *ast.FuncDecl, ident string) bool {
 	return litUses(fn, ident)
+}
+
+func funcMentions(fn *ast.FuncDecl, name string) bool {
+	found := false
+	ast.Inspect(fn, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if ok && id.Name == name {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func groupCallback(fn *ast.FuncDecl) *ast.FuncLit {
+	var lit *ast.FuncLit
+	ast.Inspect(fn, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) < 1 {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Group" {
+			return true
+		}
+		if fl, ok := call.Args[0].(*ast.FuncLit); ok {
+			lit = fl
+			return false
+		}
+		return true
+	})
+	return lit
 }
 
 func routeCallback(fn *ast.FuncDecl, route string) *ast.FuncLit {
