@@ -105,6 +105,17 @@ func (r *Repository) clickAndResolveWhere(ctx context.Context, viewer authctx.Us
 // flipped back to pending keeps its turn; a stale worker finishing after a
 // newer job was re-enqueued cannot overwrite a non-pending status. Setting
 // pending itself is unconditional so refresh/retry always restarts the poll.
+// capPreviewDescription shortens text a page published, to the same character
+// ceiling the dialog stores. A fetched description has no author to answer a
+// 400, and failing the length CHECK here would leave the preview pending.
+func capPreviewDescription(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	capped := truncateToRunes(*s, MaxDescriptionRunes)
+	return &capped
+}
+
 func (r *Repository) SystemUpdatePreview(ctx context.Context, id int64, status PreviewStatus, patch PreviewPatch) error {
 	if !status.Valid() {
 		return fmt.Errorf("invalid preview status %q", status)
@@ -122,7 +133,7 @@ func (r *Repository) SystemUpdatePreview(ctx context.Context, id int64, status P
 	if status != StatusPending {
 		q += ` AND preview_status = 'pending'`
 	}
-	_, err := r.pool.Exec(ctx, q, status, patch.Favicon, patch.OGImage, patch.Description, patch.Error, id)
+	_, err := r.pool.Exec(ctx, q, status, patch.Favicon, patch.OGImage, capPreviewDescription(patch.Description), patch.Error, id)
 	return err
 }
 
@@ -158,7 +169,7 @@ func (r *Repository) SystemUpdatePreviewIfUnchanged(ctx context.Context, id int6
 	if !status.Valid() {
 		return false, fmt.Errorf("invalid conditional preview status %q", status)
 	}
-	ct, err := r.pool.Exec(ctx, systemUpdatePreviewIfUnchangedSQL(), status, patch.Favicon, patch.OGImage, patch.Description, patch.Error, id, expectedUpdatedAt, expectedGeneration)
+	ct, err := r.pool.Exec(ctx, systemUpdatePreviewIfUnchangedSQL(), status, patch.Favicon, patch.OGImage, capPreviewDescription(patch.Description), patch.Error, id, expectedUpdatedAt, expectedGeneration)
 	if err != nil {
 		return false, fmt.Errorf("conditionally update preview: %w", err)
 	}

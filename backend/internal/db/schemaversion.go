@@ -69,6 +69,12 @@ import (
 //
 // 47 and 48 (note_public_opt_in, link_public_opt_in) do not appear here on
 // purpose: nothing in the backend reads or writes those columns yet.
+//
+// 51 (link description length) does not move the floor. It adds a CHECK, and
+// no query reads or writes a new column. The dialog and the DTO already
+// reject a longer description, so an unmigrated database still serves those
+// writes. The preview worker shortens fetched text to the same ceiling, so a
+// third-party description cannot fail the UPDATE.
 const RequiredSchemaVersion = 50
 
 // ErrSchemaOutdated is returned when the database has not been migrated.

@@ -165,7 +165,7 @@ CREATE TABLE link (
   url            TEXT NOT NULL UNIQUE,
   slug           TEXT NOT NULL UNIQUE,                   -- CHECK formato + octet_length <= 80 (000009/000029)
   title          TEXT NOT NULL,
-  description    TEXT,
+  description    TEXT,                                    -- CHECK length <= 5000 (000051); preview truncates fetched text to the same ceiling
   favicon_url    TEXT,
   og_image_url   TEXT,
   preview_status TEXT NOT NULL DEFAULT 'pending'
