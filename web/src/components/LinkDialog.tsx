@@ -8,7 +8,7 @@ import { TagPicker, useTagPicker } from './TagPicker'
 import { useEscape } from '../hooks/useEscape'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { useDialogInitialFocus } from '../hooks/useDialogInitialFocus'
-import { useLinkDialogForm } from '../hooks/useLinkDialogForm'
+import { MAX_LINK_DESCRIPTION, useLinkDialogForm } from '../hooks/useLinkDialogForm'
 import { useLinkDialogImage } from '../hooks/useLinkDialogImage'
 import { useLinkDialogSubmit } from '../hooks/useLinkDialogSubmit'
 import { useExistingLinkByURL } from '../hooks/useExistingLinkByURL'
@@ -261,12 +261,12 @@ function LinkBasicsFields({
           <textarea
             className="fx-textarea"
             value={form.description}
-            onChange={(event) => form.setDescription(event.target.value.slice(0, 1000))}
+            onChange={(event) => form.setDescription(event.target.value)}
             rows={3}
-            maxLength={1000}
+            maxLength={MAX_LINK_DESCRIPTION}
             aria-label={t('common.description_aria')}
           />
-          <span className={descriptionCountClass(form.description.length)}>{form.description.length}/1000</span>
+          <span className={descriptionCountClass(form.description.length)}>{form.description.length}/{MAX_LINK_DESCRIPTION}</span>
         </div>
       </label>
     </>
@@ -548,7 +548,7 @@ function LinkDialogFooter({
 }
 
 function descriptionCountClass(length: number): string {
-  if (length >= 1000) return 'fx-textarea-count fx-textarea-count-limit'
-  if (length >= 900) return 'fx-textarea-count fx-textarea-count-warn'
+  if (length >= MAX_LINK_DESCRIPTION) return 'fx-textarea-count fx-textarea-count-limit'
+  if (length >= MAX_LINK_DESCRIPTION - 100) return 'fx-textarea-count fx-textarea-count-warn'
   return 'fx-textarea-count'
 }

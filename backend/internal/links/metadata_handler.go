@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"foldex/internal/pkg/authctx"
 	"foldex/internal/pkg/httperr"
@@ -54,17 +55,15 @@ const maxMetadataPerUser = 1
 // Per-field byte caps applied before returning to the client. The preview
 // fetcher only caps the total body at 2 MiB — a single hostile <meta
 // content="…1MB description…"> would otherwise round-trip back to the
-// dialog (whose `maxLength={1000}` is a keystroke-time clamp; programmatic
-// setDescription bypasses it) and then back to the server on Save.
+// dialog and then back to the server on Save.
 //
 // Title mirrors `links.MaxTitleBytes` so a pre-filled title is guaranteed
 // to pass the Create/Update DTO. Returning a title longer than that would
 // surface as a 400 invalid_input on Save — a self-inflicted UX bug.
 //
-// Description has no DTO cap today; we use the UI's `maxLength` (1000
-// chars) × UTF-8 worst case as the budget so the textarea round-trips
-// cleanly. Image URLs are not returned at all — see fetchURLMetadata.
-const descByteCap = 4 << 10
+// Description is truncated to MaxDescriptionRunes, the same ceiling
+// Create/Update accept, so a pre-filled value still saves. Image URLs are
+// not returned at all — see fetchURLMetadata.
 
 // truncateRunes returns s truncated to at most n bytes WITHOUT splitting a
 // multi-byte UTF-8 sequence. We walk back to the previous rune boundary if
@@ -80,6 +79,24 @@ func truncateRunes(s string, n int) string {
 		n--
 	}
 	return s[:n]
+}
+
+// truncateToRunes caps s at n Unicode characters. The dialog counter and
+// MaxDescriptionRunes count runes, so a byte cap here would still hand the
+// Save path a description it rejects.
+func truncateToRunes(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	i := 0
+	for range n {
+		_, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+	}
+	return s[:i]
 }
 
 func readURLMetadataTarget(w http.ResponseWriter, r *http.Request) (string, error) {
@@ -180,7 +197,7 @@ func (h *Handler) fetchURLMetadata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	md.Title = truncateRunes(md.Title, MaxTitleBytes)
-	md.Description = truncateRunes(md.Description, descByteCap)
+	md.Description = truncateToRunes(md.Description, MaxDescriptionRunes)
 	// The fetcher still carries remote image URLs for the preview worker.
 	// This response must not give the browser an address to paint.
 	md.FaviconURL = ""

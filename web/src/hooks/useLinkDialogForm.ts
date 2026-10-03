@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react'
 import { useUrlMetadataPrefill } from './useUrlMetadataPrefill'
 import type { CheckInterval } from '../lib/time'
 import type { Link } from '../api/types'
+
+export const MAX_LINK_DESCRIPTION = 5000
+
+function clampDescription(value: string): string {
+  return value.slice(0, MAX_LINK_DESCRIPTION)
+}
 
 export function useLinkDialogForm(
   open: boolean,
@@ -20,12 +26,15 @@ export function useLinkDialogForm(
   const [ogPreview, setOgPreview] = useState<string | undefined>(undefined)
   const [saveError, setSaveError] = useState<string | null>(null)
   const urlInputRef = useRef<HTMLInputElement>(null)
+  const setDescriptionClamped = useCallback((value: SetStateAction<string>) => {
+    setDescription((current) => clampDescription(typeof value === 'function' ? value(current) : value))
+  }, [])
 
   useEffect(() => {
     if (!open) return
     setUrl(link?.url ?? initialUrl ?? '')
     setTitle(link?.title ?? '')
-    setDescription(link?.description ?? '')
+    setDescription(clampDescription(link?.description ?? ''))
     setPinned(link?.pinned ?? false)
     // The context default is CREATE-mode only. An existing link's folder_id
     // is authoritative even when null ("lives on Home") — falling back to
@@ -43,7 +52,7 @@ export function useLinkDialogForm(
     url,
     skip: !!link || !open,
     setTitle,
-    setDescription,
+    setDescription: setDescriptionClamped,
     setAutofillFailed,
     setAutofillPending,
     setOgPreview,
@@ -66,7 +75,7 @@ export function useLinkDialogForm(
     urlInputRef,
     setUrl,
     setTitle,
-    setDescription,
+    setDescription: setDescriptionClamped,
     setPinned,
     setFolderId,
     setCheckInterval,

@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
@@ -202,7 +203,7 @@ func TestFetchURLMetadata_TruncatesOversizedFields(t *testing.T) {
 	stub := &stubMetadataFetcher{
 		out: URLMetadata{
 			Title:       strings.Repeat("A", MaxTitleBytes*2),
-			Description: strings.Repeat("B", descByteCap*2),
+			Description: strings.Repeat("B", MaxDescriptionRunes*2),
 			FaviconURL:  "https://x/" + strings.Repeat("c", 5000),
 			OGImageURL:  "https://x/" + strings.Repeat("d", 5000),
 		},
@@ -212,7 +213,7 @@ func TestFetchURLMetadata_TruncatesOversizedFields(t *testing.T) {
 	var got URLMetadata
 	require.NoError(t, json.Unmarshal(body, &got))
 	assert.Equal(t, MaxTitleBytes, len(got.Title), "title must be capped to MaxTitleBytes (DTO limit)")
-	assert.Equal(t, descByteCap, len(got.Description), "description must be capped")
+	assert.Equal(t, MaxDescriptionRunes, len(got.Description), "description must be capped to MaxDescriptionRunes")
 	assert.Equal(t, "", got.FaviconURL)
 	assert.Equal(t, "", got.OGImageURL)
 	assert.NotContains(t, string(body), "https://x/")
@@ -227,6 +228,21 @@ func TestFetchURLMetadata_TitleCapMatchesDTOContract(t *testing.T) {
 	require.NoError(t, in.Validate(), "title at exactly MaxTitleBytes must pass DTO Validate")
 	in.Title = strings.Repeat("a", MaxTitleBytes+1)
 	require.Error(t, in.Validate(), "title one over MaxTitleBytes must fail DTO Validate")
+}
+
+func TestTruncateToRunes_CountsCharacters(t *testing.T) {
+	got := truncateToRunes(strings.Repeat("é", 6), 4)
+	assert.Equal(t, "éééé", got)
+	assert.Equal(t, 4, utf8.RuneCountInString(got))
+}
+
+func TestFetchURLMetadata_DescriptionCapMatchesDTOContract(t *testing.T) {
+	exact := strings.Repeat("é", MaxDescriptionRunes)
+	in := CreateInput{URL: "https://x.test", Title: "t", Description: &exact}
+	require.NoError(t, in.Validate())
+	over := exact + "é"
+	require.Error(t, CreateInput{URL: "https://x.test", Title: "t", Description: &over}.Validate())
+	assert.Equal(t, exact, truncateToRunes(over, MaxDescriptionRunes))
 }
 
 func TestTruncateRunes_RespectsUTF8Boundary(t *testing.T) {

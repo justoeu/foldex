@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { LinkDialog } from './LinkDialog'
+import { MAX_LINK_DESCRIPTION } from '../hooks/useLinkDialogForm'
 import { renderWithProviders } from '../test/renderWithProviders'
 import { freshState, installAxiosMock, type MockState } from '../test/server'
 import type { Link } from '../api/types'
@@ -337,6 +338,15 @@ describe('LinkDialog', () => {
   // dialog calls the metadata endpoint and pre-fills empty Title/Description
   // fields. User-typed content is NEVER overwritten. Edit mode is skipped
   // entirely (the existing link already has its own copy).
+
+  it('keeps a description at 5000 characters and drops the rest', () => {
+    renderWithProviders(<LinkDialog open link={null} onClose={vi.fn()} />)
+    const desc = screen.getByRole('textbox', { name: /description/i }) as HTMLTextAreaElement
+    expect(desc.maxLength).toBe(MAX_LINK_DESCRIPTION)
+    fireEvent.change(desc, { target: { value: 'é'.repeat(MAX_LINK_DESCRIPTION + 1) } })
+    expect(desc.value).toBe('é'.repeat(MAX_LINK_DESCRIPTION))
+    expect(screen.getByText(`${MAX_LINK_DESCRIPTION}/${MAX_LINK_DESCRIPTION}`)).toBeInTheDocument()
+  })
 
   it('AUTO-FILL: fetches metadata after debounce and prefills empty title', async () => {
     vi.useFakeTimers()

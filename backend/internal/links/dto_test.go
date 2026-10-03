@@ -2,6 +2,7 @@ package links
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -123,6 +124,7 @@ func TestCreateInput_Validate(t *testing.T) {
 		{"non-http scheme", CreateInput{URL: "ftp://example.com"}, "scheme must be http"},
 		{"relative path", CreateInput{URL: "/x"}, "absolute http"},
 		{"title too long", CreateInput{URL: "https://x", Title: longString(501)}, "title too long"},
+		{"description too long", CreateInput{URL: "https://x", Title: "t", Description: ptrS(longString(MaxDescriptionRunes + 1))}, "description too long"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -160,6 +162,7 @@ func TestUpdateInput_Validate(t *testing.T) {
 		{"relative url", UpdateInput{URL: ptrS("/path")}, "absolute http"},
 		{"empty title", UpdateInput{URL: &validURL, Title: ptrS("")}, "title is required"},
 		{"title too long", UpdateInput{URL: &validURL, Title: ptrS(longString(501))}, "title too long"},
+		{"description too long", UpdateInput{Description: ptrS(longString(MaxDescriptionRunes + 1))}, "description too long"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -215,6 +218,16 @@ func TestCreateInput_CheckInterval_ValidValuesAccepted(t *testing.T) {
 }
 
 func ptrS(s string) *string { return &s }
+
+func TestDescription_CountsRunesNotBytes(t *testing.T) {
+	exact := strings.Repeat("é", MaxDescriptionRunes)
+	require.Greater(t, len(exact), MaxDescriptionRunes)
+	require.NoError(t, CreateInput{URL: "https://x", Title: "t", Description: &exact}.Validate())
+	over := exact + "é"
+	require.ErrorContains(t, CreateInput{URL: "https://x", Title: "t", Description: &over}.Validate(), "description too long")
+	require.NoError(t, UpdateInput{Description: &exact}.Validate())
+	require.ErrorContains(t, UpdateInput{Description: &over}.Validate(), "description too long")
+}
 
 func longString(n int) string {
 	b := make([]byte, n)

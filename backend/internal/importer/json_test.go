@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"foldex/internal/links"
 )
 
 const sampleJSON = `{
@@ -137,6 +139,28 @@ func TestValidate_LinkURLBadScheme(t *testing.T) {
 		Links:   []JSONLink{{URL: "ftp://example.com", Title: "t"}},
 	}
 	require.Error(t, f.Validate())
+}
+
+func TestValidate_LinkDescriptionTooLong(t *testing.T) {
+	desc := strings.Repeat("é", links.MaxDescriptionRunes+1)
+	f := JSONFile{
+		Version: 1,
+		Tags:    []JSONTag{},
+		Links:   []JSONLink{{URL: "https://example.com", Title: "t", Description: &desc}},
+	}
+	err := f.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "description too long")
+}
+
+func TestValidate_LinkDescriptionAtCapOK(t *testing.T) {
+	desc := strings.Repeat("é", links.MaxDescriptionRunes)
+	f := JSONFile{
+		Version: 1,
+		Tags:    []JSONTag{},
+		Links:   []JSONLink{{URL: "https://example.com", Title: "t", Description: &desc}},
+	}
+	require.NoError(t, f.Validate())
 }
 
 func TestValidate_LinkTitleTooLong(t *testing.T) {

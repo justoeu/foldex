@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"foldex/internal/links"
 	"foldex/internal/pkg/cssvalid"
@@ -137,6 +138,9 @@ func validateOneLink(i int, l JSONLink, totalClicks int64) (int64, error) {
 	}
 	if len(strings.TrimSpace(l.Title)) > links.MaxTitleBytes {
 		return 0, fmt.Errorf("links[%d]: title too long (max %d)", i, links.MaxTitleBytes)
+	}
+	if l.Description != nil && utf8.RuneCountInString(*l.Description) > links.MaxDescriptionRunes {
+		return 0, fmt.Errorf("links[%d]: description too long (max %d)", i, links.MaxDescriptionRunes)
 	}
 	if l.ClickCount < 0 || l.ClickCount > maxImportClickCount {
 		return 0, fmt.Errorf("links[%d]: click_count out of range (0..%d)", i, maxImportClickCount)

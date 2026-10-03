@@ -79,6 +79,7 @@ Lista faseada de tasks `T1..T30`. Cada fase desbloqueia a próxima — segue em 
 
 | Data       | Task   | Hash | Notas |
 |------------|--------|------|-------|
+| 2026-10-03 | **Descrição do link: 5000 caracteres** | — | O diálogo contava até 1000. O teto passou a 5000 runes no salvamento, no preenchimento automático e na importação JSON, o mesmo número do contador. A coluna já era `TEXT`. |
 | 2026-09-25 | **Preview: capa e favicon no object storage** | — | O worker baixa `og:image` e favicon pelo `Fetcher` existente (5 MiB, `OptimizeForStore`, prefixos `images/` e `favicons/`). A linha fica com `/api/files/…` ou vazio; `http(s)` não permanece. Capa que não decodifica cai no screenshot já existente; favicon que falha fica vazio. Lote limitado de linhas remotas volta a `pending` no sweep atual. O proxy serve `favicons/` com a mesma posse de link que `images/`, e o backup lista, remapeia e realinha esse prefixo. INV-188. |
 | 2026-09-15 | **Sonar: go:S3776 + ternários aninhados** | — | Extração de helpers nas 63 funções de produção com gocognit > 15 (`backend/internal`). Flatten de ternários aninhados em `web/src` (S3358). Sem `<dialog>` nativo, sem NOSONAR, sem lib nova. Pack MMH em `feature/sonar-s3776-ternaries`. |
 | 2026-09-15 | **Sonar QG: S7750 findLast** | — | Merge do #132 deixou `new_violations=1`: `filter(…).at(-1)` em `artifactFilename`. Volta `findLast` e `lib` ganha `ES2023.Array` para o typecheck tipar o método. |

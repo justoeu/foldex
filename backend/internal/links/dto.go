@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"foldex/internal/pkg/domainerr"
 	"foldex/internal/pkg/jsonopt"
@@ -19,6 +20,10 @@ import (
 // would be a self-inflicted UX bug (user clicks Save → 400 invalid_input).
 const (
 	MaxTitleBytes = 500
+	// MaxDescriptionRunes is what the link dialog counts. A byte cap would
+	// stop "descrição" short of the number on the counter: those characters
+	// are one rune and two bytes.
+	MaxDescriptionRunes = 5000
 )
 
 type CreateInput struct {
@@ -75,6 +80,9 @@ func (c CreateInput) Validate() error {
 	}
 	if len(c.Title) > MaxTitleBytes {
 		return errMsg("title too long (max 500)")
+	}
+	if c.Description != nil && utf8.RuneCountInString(*c.Description) > MaxDescriptionRunes {
+		return errMsg("description too long (max 5000)")
 	}
 	if c.Slug != nil && !slug.IsValid(*c.Slug) {
 		return errMsg(slug.InvalidFormatMessage)
@@ -152,6 +160,9 @@ func (u UpdateInput) Validate() error {
 		if len(*u.Title) > MaxTitleBytes {
 			return errMsg("title too long (max 500)")
 		}
+	}
+	if u.Description != nil && utf8.RuneCountInString(*u.Description) > MaxDescriptionRunes {
+		return errMsg("description too long (max 5000)")
 	}
 	// Slug: explicit value must pass the same check the DB enforces. A
 	// `null` payload (SlugSet=true, Slug=nil) means "regenerate from
