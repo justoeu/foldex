@@ -109,3 +109,44 @@ func TestStreamWebPLosslessDecodes(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamWebPLosslessGroupsDecodes(t *testing.T) {
+	for _, tc := range []struct {
+		w, h, groups, cache int
+		vp8x                bool
+	}{
+		{37, 23, 1, 0, false},
+		{37, 23, 59, 3, true},
+		{64, 64, 256, 11, false},
+		{8, 8, 2600, 0, false}, // 4 tiles: the decoder's remap path
+	} {
+		data := StreamWebPLosslessGroups(t, tc.w, tc.h, tc.groups, tc.cache, tc.vp8x)
+		if a, b := StreamWebPLosslessGroups(t, tc.w, tc.h, tc.groups, tc.cache, tc.vp8x), data; !bytes.Equal(a, b) {
+			t.Fatalf("%+v: not deterministic", tc)
+		}
+		img, format, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+		if _, ok := img.(*image.NRGBA); !ok || format != "webp" || img.Bounds().Dx() != tc.w || img.Bounds().Dy() != tc.h {
+			t.Fatalf("%+v: decoded %s %T %v", tc, format, img, img.Bounds())
+		}
+	}
+}
+
+func TestStreamWebPAlphaGroupsDecodesTheAlphaThenFails(t *testing.T) {
+	data := StreamWebPAlphaGroups(t, 40, 30, 70, 11)
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.ColorModel != color.NYCbCrAModel || cfg.Width != 40 || cfg.Height != 30 {
+		t.Fatalf("header: %v %v", cfg, err)
+	}
+	// No image chunk follows the ALPH chunk: the decode fails at the end of
+	// the chunk list ("invalid format"), not inside the alpha bitstream.
+	if _, _, err := image.Decode(bytes.NewReader(data)); err == nil || err.Error() != "webp: invalid format" {
+		t.Fatalf("decode: %v", err)
+	}
+	cut := data[:len(data)-40] // the ALPH bitstream cut short fails inside it
+	if _, _, err := image.Decode(bytes.NewReader(cut)); err == nil || err.Error() == "webp: invalid format" {
+		t.Fatalf("truncated decode: %v", err)
+	}
+}

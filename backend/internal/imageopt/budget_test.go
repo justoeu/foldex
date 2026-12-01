@@ -513,9 +513,10 @@ func TestDecodeBytes_ConservativeFallbacks(t *testing.T) {
 	assert.Equal(t, int64(16*16*2), decodeBytes("webp", color.YCbCrModel, 1, 1, riff("VP8 ")))
 	assert.Equal(t, int64(16*16*2), decodeBytes("webp", color.YCbCrModel, 1, 1, riff("VP8X", "ICCP", "VP8 ")))
 	assert.Equal(t, int64(16*16*12), decodeBytes("webp", color.NYCbCrAModel, 1, 1, riff("VP8X", "ALPH", "VP8 ")))
-	assert.Equal(t, int64(8), decodeBytes("webp", color.NRGBAModel, 1, 1, riff("VP8L")))
+	// An empty VP8L chunk cannot be followed: the worst its bitstream allows.
+	assert.Equal(t, vp8lWorstBytes(1, 1), decodeBytes("webp", color.NRGBAModel, 1, 1, riff("VP8L")))
 	// The header's model does not choose the cost; the bitstream does.
-	assert.Equal(t, int64(8), decodeBytes("webp", color.YCbCrModel, 1, 1, riff("VP8X", "VP8L")))
+	assert.Equal(t, vp8lWorstBytes(1, 1), decodeBytes("webp", color.YCbCrModel, 1, 1, riff("VP8X", "VP8L")))
 	assert.Equal(t, int64(16*16*12), decodeBytes("webp", color.YCbCrModel, 1, 1, nil), "unreadable chunk list: the larger of both")
 }
 
@@ -531,11 +532,11 @@ func TestWebPImageChunk_FollowsTheChunkList(t *testing.T) {
 	}
 	cat := func(parts ...[]byte) []byte { return bytes.Join(append([][]byte{hdr}, parts...), nil) }
 
-	assert.Equal(t, "VP8L", webpImageChunk(cat(chunk("VP8X", make([]byte, 10)...), chunk("EXIF", 1, 2, 3), chunk("VP8L", 0x2f))), "odd chunk padded")
-	assert.Equal(t, "VP8 ", webpImageChunk(cat(chunk("VP8X", make([]byte, 10)...), chunk("VP8 ", 0))))
-	assert.Empty(t, webpImageChunk(cat(chunk("VP8X", make([]byte, 10)...))), "no image chunk")
-	assert.Empty(t, webpImageChunk(cat([]byte("ICCP\xff\xff\x00\x00"))), "chunk longer than the file")
-	assert.Empty(t, webpImageChunk(hdr[:6]), "truncated header")
+	assert.Equal(t, "VP8L", webpChunksOf(cat(chunk("VP8X", make([]byte, 10)...), chunk("EXIF", 1, 2, 3), chunk("VP8L", 0x2f))).image, "odd chunk padded")
+	assert.Equal(t, "VP8 ", webpChunksOf(cat(chunk("VP8X", make([]byte, 10)...), chunk("VP8 ", 0))).image)
+	assert.Empty(t, webpChunksOf(cat(chunk("VP8X", make([]byte, 10)...))).image, "no image chunk")
+	assert.Empty(t, webpChunksOf(cat([]byte("ICCP\xff\xff\x00\x00"))).image, "chunk longer than the file")
+	assert.Empty(t, webpChunksOf(hdr[:6]).image, "truncated header")
 }
 
 func TestPNGTRNSBeforeIDAT_WalksOnlyTheHeaderChunks(t *testing.T) {

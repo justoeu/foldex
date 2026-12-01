@@ -14,6 +14,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math/bits"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -206,6 +207,174 @@ func StreamWebPLossless(t testing.TB, w, h int, vp8x bool, paletteColors int) []
 		writeRIFFChunk(&body, "VP8X", x)
 	}
 	writeRIFFChunk(&body, "VP8L", vp8l)
+	var out bytes.Buffer
+	out.WriteString("RIFF")
+	_ = binary.Write(&out, binary.LittleEndian, uint32(body.Len()))
+	out.Write(body.Bytes())
+	return out.Bytes()
+}
+
+// StreamWebPLosslessGroups writes a VALID w×h lossless WebP whose meta prefix
+// ("entropy") image declares `groups` Huffman groups — the structure x/image's
+// vp8l decoder allocates per group and an area-based charge does not see. It
+// is the adversarial shape: every group carries the largest trees a few bytes
+// can describe (a 2^k-symbol code of uniform length k is ~8 bytes of stream
+// and up to 32 KiB of decoder nodes), and cacheBits (0, or 1..11) widens the
+// green alphabet by a colour cache, as a real encoder may. Tiles map to groups
+// round-robin and the last tile always names groups-1, so with fewer 4×4
+// tiles than groups the decoder still parses every group but keeps only the
+// referenced ones (its remap path). groups is 1..2600; 2600 is x/image's cap.
+// Deterministic: the same arguments always give the same bytes.
+func StreamWebPLosslessGroups(t testing.TB, w, h, groups, cacheBits int, vp8x bool) []byte {
+	t.Helper()
+	require.True(t, w >= 1 && w <= 1<<14 && h >= 1 && h <= 1<<14, "VP8L sides are 1..16384")
+	var bw lsbWriter
+	bw.write(0x2f, 8) // VP8L signature
+	bw.write(uint32(w-1), 14)
+	bw.write(uint32(h-1), 14)
+	bw.write(0, 1) // alpha_is_used
+	bw.write(0, 3) // version
+	writeVP8LGroupsBody(t, &bw, w, h, groups, cacheBits)
+	return webpFile(w, h, vp8x, false, chunk{"VP8L", bw.bytes()})
+}
+
+// StreamWebPAlphaGroups writes the same many-groups bitstream as the ALPH
+// chunk of an extended (VP8X, alpha flag set) WebP: x/image/webp decodes an
+// ALPH chunk compressed with method 1 as a w×h VP8L image as soon as it meets
+// it — before, and whatever, the image chunk. The file carries no image
+// chunk, so the decode fails, but only after the alpha plane was decoded.
+func StreamWebPAlphaGroups(t testing.TB, w, h, groups, cacheBits int) []byte {
+	t.Helper()
+	require.True(t, w >= 1 && w <= 1<<14 && h >= 1 && h <= 1<<14, "ALPH planes are 1..16384 a side")
+	var bw lsbWriter
+	bw.write(1, 8) // ALPH header: no pre-processing, no filter, method 1 (VP8L)
+	writeVP8LGroupsBody(t, &bw, w, h, groups, cacheBits)
+	return webpFile(w, h, true, true, chunk{"ALPH", bw.bytes()})
+}
+
+// writeVP8LGroupsBody writes a VP8L bitstream after its 5-byte header.
+func writeVP8LGroupsBody(t testing.TB, bw *lsbWriter, w, h, groups, cacheBits int) {
+	t.Helper()
+	require.True(t, groups >= 1 && groups <= 2600, "x/image accepts 1..2600 groups")
+	require.True(t, cacheBits >= 0 && cacheBits <= 11)
+	bw.write(0, 1) // no transform
+	if cacheBits > 0 {
+		bw.write(1, 1)
+		bw.write(uint32(cacheBits), 4)
+	} else {
+		bw.write(0, 1)
+	}
+	if groups > 1 {
+		bw.write(1, 1) // meta prefix image follows
+		bw.write(0, 3) // 4×4 tiles
+		tiles := ((w + 3) / 4) * ((h + 3) / 4)
+		// Entropy sub-image: no colour cache; green carries the index's low
+		// byte (256 codes of 8 bits), red its high nibble (16 codes of 4
+		// bits), the other three are one-symbol codes that cost no bits.
+		bw.write(0, 1)
+		writeUniformCode(bw, 8)
+		writeUniformCode(bw, 4)
+		writeUniformCode(bw, 0)
+		writeUniformCode(bw, 0)
+		writeUniformCode(bw, 0)
+		for i := range tiles {
+			g := i % groups
+			if i == tiles-1 {
+				g = groups - 1
+			}
+			writeUniformSymbol(bw, uint32(g&0xff), 8)
+			writeUniformSymbol(bw, uint32(g>>8), 4)
+		}
+	} else {
+		bw.write(0, 1)
+	}
+	green := uint(8) // 280 symbols without a cache: 256 codes of 8 bits
+	if cacheBits > 0 {
+		green = uint(bits.Len(uint(280+1<<cacheBits))) - 1
+	}
+	for range groups {
+		writeUniformCode(bw, green)
+		writeUniformCode(bw, 8) // red
+		writeUniformCode(bw, 8) // blue
+		writeUniformCode(bw, 8) // alpha
+		writeUniformCode(bw, 5) // distance: 32 of its 40 codes
+	}
+	// Pixels: every one an opaque-black literal, whatever group its tile uses
+	// (all groups share the same code shapes).
+	for range w * h {
+		writeUniformSymbol(bw, 0, green)
+		writeUniformSymbol(bw, 0, 8)
+		writeUniformSymbol(bw, 0, 8)
+		writeUniformSymbol(bw, 255, 8)
+	}
+}
+
+// writeUniformCode writes a normal Huffman code giving symbols 0..2^k-1 a
+// code of length k (a complete code), or for k == 0 a one-symbol simple code
+// for symbol 0. The code-length code has a single symbol (k), so the 2^k
+// lengths cost no bits at all: the stream pays only for the header.
+func writeUniformCode(bw *lsbWriter, k uint) {
+	if k == 0 {
+		bw.write(1, 1) // simple
+		bw.write(0, 1) // one symbol
+		bw.write(0, 1) // 1-bit symbol
+		bw.write(0, 1)
+		return
+	}
+	order := []uint{17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
+	pos := 0
+	for order[pos] != k {
+		pos++
+	}
+	nCodes := max(4, pos+1)
+	bw.write(0, 1) // normal code
+	bw.write(uint32(nCodes-4), 4)
+	for i := range nCodes {
+		if order[i] == k {
+			bw.write(1, 3)
+		} else {
+			bw.write(0, 3)
+		}
+	}
+	ms := uint32(1)<<k - 2 // max_symbol = ms + 2 lengths are read
+	n := uint(0)           // its width is 2 + 2n bits
+	for 2+2*n < uint(bits.Len32(ms)) {
+		n++
+	}
+	bw.write(1, 1)
+	bw.write(uint32(n), 3)
+	bw.write(ms, 2+2*n)
+}
+
+// writeUniformSymbol writes symbol s of a uniform length-k code: canonical
+// codes of equal length are the symbols themselves, sent MSB first.
+func writeUniformSymbol(bw *lsbWriter, s uint32, k uint) {
+	for i := int(k) - 1; i >= 0; i-- {
+		bw.write(s>>uint(i)&1, 1)
+	}
+}
+
+type chunk struct {
+	id   string
+	data []byte
+}
+
+// webpFile wraps chunks in a RIFF WebP, behind a VP8X header when vp8x.
+func webpFile(w, h int, vp8x, alpha bool, chunks ...chunk) []byte {
+	var body bytes.Buffer
+	body.WriteString("WEBP")
+	if vp8x {
+		x := make([]byte, 10)
+		if alpha {
+			x[0] = 1 << 4
+		}
+		putUint24LE(x[4:7], uint32(w-1))
+		putUint24LE(x[7:10], uint32(h-1))
+		writeRIFFChunk(&body, "VP8X", x)
+	}
+	for _, c := range chunks {
+		writeRIFFChunk(&body, c.id, c.data)
+	}
 	var out bytes.Buffer
 	out.WriteString("RIFF")
 	_ = binary.Write(&out, binary.LittleEndian, uint32(body.Len()))

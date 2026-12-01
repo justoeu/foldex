@@ -82,26 +82,30 @@ func decodeBytes(format string, model color.Model, w, h int64, data []byte) int6
 		pw, ph := roundUp(w, 16), roundUp(h, 16)
 		// Lossy VP8: 4:2:0 YCbCr in whole macroblocks.
 		lossy := pw * ph * 2
-		// Lossy + alpha: YCbCr, the alpha plane, and the alpha channel decoded
-		// as a lossless NRGBA (with its transform copy) and then extracted.
+		// Lossy + alpha, as measured: YCbCr, the alpha plane, and the alpha
+		// channel decoded as a lossless NRGBA (with its transform copy) and
+		// then extracted. The floor under the ALPH chunk's own charge.
 		lossyAlpha := pw * ph * 12
-		// Lossless VP8L: NRGBA plus a transform's full-size copy (colour
-		// indexing expands packed pixels into a second buffer).
-		lossless := w * h * 8
 		// The colour model is NOT the bitstream: a VP8X header reports YCbCr
 		// or NYCbCrA whatever follows it, and x/image/webp accepts a VP8L
-		// chunk after either. The chunk the decoder will actually reach says
-		// which cost applies.
-		switch webpImageChunk(data) {
+		// chunk after either. The chunks the decoder will actually reach say
+		// which cost applies — and a lossless bitstream (the VP8L image, or
+		// an ALPH chunk compressed with VP8L) costs what its Huffman groups
+		// cost, which area does not bound (see vp8l.go).
+		c := webpChunksOf(data)
+		alpha := webpAlphaBytes(w, h, c)
+		switch c.image {
 		case "VP8L":
-			return lossless
+			return alpha + vp8lChunkBytes(w, h, c.imageBody)
 		case "VP8 ":
-			if model == color.NYCbCrAModel {
-				return lossyAlpha
+			if model == color.NYCbCrAModel || c.hasAlpha {
+				return max(lossyAlpha, lossy+alpha)
 			}
 			return lossy
 		}
-		return max(lossyAlpha, lossless)
+		// No image chunk the decoder can reach: it fails after the ALPH
+		// chunk at most.
+		return max(lossyAlpha, lossy+alpha, w*h*8)
 	}
 	return w * h * 8
 }
@@ -152,25 +156,71 @@ func pngTRNSBeforeIDAT(data []byte) bool {
 	}
 }
 
-// webpImageChunk returns the FourCC of the first VP8 or VP8L chunk in a RIFF
-// WebP — the chunk x/image/webp decodes, whatever a VP8X header before it
-// promised — or "" when the chunk list cannot be followed to one. Like the
-// PNG walk, it jumps whole chunks and allocates nothing.
-func webpImageChunk(data []byte) string {
+// webpChunks is what x/image/webp will reach in a RIFF WebP: the first VP8
+// or VP8L chunk (the one it decodes, whatever a VP8X header before it
+// promised) and the first ALPH chunk before it (decoded on arrival).
+type webpChunks struct {
+	image     string // "VP8 ", "VP8L", or "" when the list cannot be followed to one
+	imageBody []byte
+	hasAlpha  bool
+	alpha     []byte
+}
+
+// webpChunksOf walks the chunk list. Like the PNG walk, it jumps whole chunks
+// and allocates nothing; a chunk cut short by the end of the file yields the
+// bytes that are there, which is all the decoder would read.
+func webpChunksOf(data []byte) (c webpChunks) {
 	const riffHeader = 12 // "RIFF", size, "WEBP"
 	for i := riffHeader; len(data)-i >= 8; {
 		id := string(data[i : i+4])
-		if id == "VP8 " || id == "VP8L" {
-			return id
-		}
 		n := int64(binary.LittleEndian.Uint32(data[i+4 : i+8]))
+		rest := int64(len(data) - i - 8)
+		body := data[i+8 : i+8+int(min(n, rest))]
+		switch id {
+		case "VP8 ", "VP8L":
+			c.image, c.imageBody = id, body
+			return c
+		case "ALPH":
+			if !c.hasAlpha {
+				c.hasAlpha, c.alpha = true, body
+			}
+		}
 		n += n & 1 // RIFF pads odd-sized chunks
-		if n > int64(len(data)-i-8) {
-			return ""
+		if n > rest {
+			return c
 		}
 		i += 8 + int(n)
 	}
-	return ""
+	return c
+}
+
+// vp8lChunkBytes charges a VP8L image chunk: what the probe counts the decoder
+// allocating, never below the area charge, and the worst case the bitstream
+// allows when the probe cannot follow it.
+func vp8lChunkBytes(w, h int64, body []byte) int64 {
+	n, ok := vp8lBytes(body)
+	if !ok {
+		n = vp8lWorstBytes(w, h)
+	}
+	// Lossless VP8L by area: NRGBA plus a transform's full-size copy.
+	return max(n, w*h*8)
+}
+
+// webpAlphaBytes charges an ALPH chunk: the w×h alpha plane, and for VP8L
+// compression (method 1) the lossless decode of the plane as a w×h image.
+func webpAlphaBytes(w, h int64, c webpChunks) int64 {
+	if !c.hasAlpha {
+		return 0
+	}
+	n := w * h
+	if len(c.alpha) > 0 && c.alpha[0]&0x03 == 1 {
+		m, ok := vp8lBodyBytes(w, h, c.alpha[1:])
+		if !ok {
+			m = vp8lWorstBytes(w, h)
+		}
+		n += m
+	}
+	return n
 }
 
 func pngBytesPerPixel(model color.Model) int64 {

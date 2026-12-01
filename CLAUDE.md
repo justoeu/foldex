@@ -179,7 +179,7 @@ Uma linha = uma regra. O **porquê**, a consequência observada e o detalhe est�
 - **FolderCard `compact` mode + RapidView popover** → [INV-073](docs/INVARIANTS.md#inv-073)
 - **Drag-and-drop wiring** → [INV-074](docs/INVARIANTS.md#inv-074)
 - **Imports are idempotent by URL** → [INV-075](docs/INVARIANTS.md#inv-075)
-- **Image input has a 50 MP area cap AND a process-wide decode-memory budget charged by estimated BYTES** → [INV-076](docs/INVARIANTS.md#inv-076) | guard: `TestOptimize_16BitWorstCaseIsRefusedBeforeItAllocates`, `TestEstimate_CoversMeasuredAllocation`, `TestBudget_TwentyParallelOptimizationsNeverExceedIt`
+- **Image input has a 50 MP area cap AND a process-wide decode-memory budget charged by estimated BYTES** → [INV-076](docs/INVARIANTS.md#inv-076) | guard: `TestOptimize_16BitWorstCaseIsRefusedBeforeItAllocates`, `TestEstimate_CoversMeasuredAllocation`, `TestBudget_TwentyParallelOptimizationsNeverExceedIt`, `TestEstimate_LosslessWebPChargesItsHuffmanGroups`, `TestVP8LProbe_ChargeCoversTheDecodeOfMutatedStreams`
 - **Uploads and screenshots are always re-encoded via `internal/imageopt`** → [INV-077](docs/INVARIANTS.md#inv-077)
 - **Old image objects are purged only after database publication succeeds** → [INV-078](docs/INVARIANTS.md#inv-078)
 - **A stored image that turns out to be GONE re-arms its own preview, and the sentinel that gates it is the whole safety of the feature** → [INV-081](docs/INVARIANTS.md#inv-081)
