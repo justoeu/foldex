@@ -167,6 +167,8 @@ grep -Fq 'run: bash scripts/test-ci-coverage-gates.sh' "$WORKFLOW" ||
   fail "CI coverage contract test is not wired into CI"
 grep -Fq 'run: bash scripts/test-nginx-access-log.sh' "$WORKFLOW" ||
   fail "nginx access-log security evidence test is not wired into CI"
+grep -Fq 'run: bash scripts/test-nginx-client-ip.sh' "$WORKFLOW" ||
+  fail "nginx client-IP / rate-limit key test is not wired into CI"
 
 claude_permission_gate=$(step_block "local Bash approval contract")
 [[ -n "$claude_permission_gate" ]] || fail "local Bash approval contract is missing from CI"

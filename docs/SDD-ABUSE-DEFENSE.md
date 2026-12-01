@@ -241,6 +241,51 @@ Estreito de propósito:
 instalação atrás de outro proxy, `limit_req_zone $binary_remote_addr` limita o proxy —
 mesmo defeito do G5, uma camada acima.
 
+**Resolvido como opt-in (2026-12-01).** Em produção (Cloudflare → Traefik → nginx) a
+ressalva deixou de ser hipótese: o par do nginx é o Traefik, e 3 logins/s de um único
+endereço respondiam 429 para todo mundo; o backend, por sua vez, resolvia o cliente como o
+edge do Cloudflare, porque o Traefik sem `forwardedHeaders.trustedIPs` descarta o XFF
+recebido e escreve o próprio par. As zonas agora chaveiam em `$fx_client_key` e as
+locations mandam `X-Forwarded-For $fx_forwarded_for`, definidos por
+`web/entrypoint-client-ip.sh` no start do container:
+
+- **Sem env (default):** idênticos a `$binary_remote_addr` e `$proxy_add_x_forwarded_for`.
+- **`WEB_TRUSTED_PROXY_CIDRS`:** `ngx_http_realip_module` caminha o XFF pela direita
+  pulando essas redes; o backend recebe **só** o cliente resolvido, nunca a cadeia — com
+  a cadeia, um cliente resolvido dentro do `TRUSTED_PROXY_IPS` faria o backend andar para
+  a esquerda, para hops escritos pelo cliente.
+- **`+ WEB_CLOUDFLARE_CLIENT_IP=true`:** se o hop resolvido está nas faixas publicadas do
+  Cloudflare **e** `CF-Connecting-IP` é um único endereço sintaticamente válido, ele é o
+  cliente; qualquer outra coisa chaveia pelo hop — nunca por chave vazia, que o
+  `limit_req` não contabiliza.
+
+Não é inferido porque é a mesma decisão que o INV-007 tira do código. Valor inválido
+recusa o start (fail closed), assim como prefixo mais largo que `/8` (IPv4) ou `/16`
+(IPv6), `/0` incluído — é uma fatia da internet, não um proxy. `real_ip_recursive on`
+resolve mais de um hop confiável (LB → Traefik → nginx). Prova:
+`scripts/test-nginx-client-ip.sh`.
+
+**Pré-condição do modo Cloudflare.** Só é correto quando a origem aceita tráfego
+**apenas do proxy do Cloudflare**: firewall no provedor restrito ao Cloudflare **com**
+Authenticated Origin Pulls (mTLS), ou Cloudflare Tunnel. Liberar "as faixas de IP do
+Cloudflare" não basta — requisições de saída de um Worker (`fetch`, sockets TCP crus)
+saem dessas mesmas faixas e podem mandar qualquer `CF-Connecting-IP`; qualquer conta de
+Workers escolheria o próprio balde e o atribuiria ao endereço de outra pessoa.
+
+**IPv6 chaveia pelo /64** nos dois modos confiáveis. Uma linha residencial, VPS ou
+instância de nuvem recebe um /64 inteiro; chavear pelo /128 daria 2^64 baldes ao dono.
+O nginx não tem aritmética de endereço, então o /64 é cortado do TEXTO por um `map` que
+enumera onde o `::` pode cair em relação ao quarto grupo e descarta zeros à esquerda; a
+entrada é ou a grafia canônica que o próprio nginx gera do socket, ou um
+`CF-Connecting-IP` já validado. Caixa (maiúscula/minúscula) não é normalizada: só
+importaria se o cliente escrevesse o header, e aí ele já escolheria qualquer endereço.
+O backend e o access log continuam recebendo o endereço completo. **Risco residual:**
+(1) provedor que entrega /48 ou /56 a um cliente ainda lhe dá 2^16 / 2^8 baldes no
+nginx; (2) os baldes por IP do **backend** (`clientIP` em
+`backend/internal/auth/handler.go` → login, reset de senha, bootstrap) chaveiam pelo /128
+— não mascaram IPv6 para /64 —, então para IPv6 o teto por origem é o do nginx. O modo
+default (par TCP) segue `$binary_remote_addr`, /128, inalterado.
+
 ### 4.5 `TRUSTED_PROXY_IPS` — a premissa original estava ERRADA, e o que sobra é outra coisa
 
 **Decisão: revista. Ver a correção abaixo.**
