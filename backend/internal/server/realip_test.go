@@ -344,9 +344,12 @@ func TestIsLoopbackBind(t *testing.T) {
 	}
 }
 
-// The contract with web/entrypoint-client-ip.sh, under the production trust set.
-// With WEB_TRUSTED_PROXY_CIDRS on, nginx sends ONE hop — the client it resolved —
-// and this walk must adopt it as-is. The last case is what nginx sent before
+// Pins an EXISTING contract that web/entrypoint-client-ip.sh relies on; no Go
+// code changed with it, and it adds no coverage of its own. With
+// WEB_TRUSTED_PROXY_CIDRS on, nginx sends ONE hop — the client it resolved —
+// and this walk must keep adopting it as-is, under the production trust set.
+// Kept so that a change to trustedProxyRealIP that breaks the nginx side fails
+// here, in the Go suite, rather than only in scripts/test-nginx-client-ip.sh. The last case is what nginx sent before
 // that knob existed, behind Cloudflare + Traefik: Traefik wrote the edge, nginx
 // appended Traefik, and every user became a Cloudflare PoP.
 func TestTheHopNginxResolvedIsTheClient(t *testing.T) {

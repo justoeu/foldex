@@ -260,7 +260,31 @@ locations mandam `X-Forwarded-For $fx_forwarded_for`, definidos por
   `limit_req` não contabiliza.
 
 Não é inferido porque é a mesma decisão que o INV-007 tira do código. Valor inválido
-recusa o start (fail closed); `/0` é recusado. Prova: `scripts/test-nginx-client-ip.sh`.
+recusa o start (fail closed), assim como prefixo mais largo que `/8` (IPv4) ou `/16`
+(IPv6), `/0` incluído — é uma fatia da internet, não um proxy. `real_ip_recursive on`
+resolve mais de um hop confiável (LB → Traefik → nginx). Prova:
+`scripts/test-nginx-client-ip.sh`.
+
+**Pré-condição do modo Cloudflare.** Só é correto quando a origem aceita tráfego
+**apenas do proxy do Cloudflare**: firewall no provedor restrito ao Cloudflare **com**
+Authenticated Origin Pulls (mTLS), ou Cloudflare Tunnel. Liberar "as faixas de IP do
+Cloudflare" não basta — requisições de saída de um Worker (`fetch`, sockets TCP crus)
+saem dessas mesmas faixas e podem mandar qualquer `CF-Connecting-IP`; qualquer conta de
+Workers escolheria o próprio balde e o atribuiria ao endereço de outra pessoa.
+
+**IPv6 chaveia pelo /64** nos dois modos confiáveis. Uma linha residencial, VPS ou
+instância de nuvem recebe um /64 inteiro; chavear pelo /128 daria 2^64 baldes ao dono.
+O nginx não tem aritmética de endereço, então o /64 é cortado do TEXTO por um `map` que
+enumera onde o `::` pode cair em relação ao quarto grupo e descarta zeros à esquerda; a
+entrada é ou a grafia canônica que o próprio nginx gera do socket, ou um
+`CF-Connecting-IP` já validado. Caixa (maiúscula/minúscula) não é normalizada: só
+importaria se o cliente escrevesse o header, e aí ele já escolheria qualquer endereço.
+O backend e o access log continuam recebendo o endereço completo. **Risco residual:**
+(1) provedor que entrega /48 ou /56 a um cliente ainda lhe dá 2^16 / 2^8 baldes no
+nginx; (2) os baldes por IP do **backend** (`clientIP` em
+`backend/internal/auth/handler.go` → login, reset de senha, bootstrap) chaveiam pelo /128
+— não mascaram IPv6 para /64 —, então para IPv6 o teto por origem é o do nginx. O modo
+default (par TCP) segue `$binary_remote_addr`, /128, inalterado.
 
 ### 4.5 `TRUSTED_PROXY_IPS` — a premissa original estava ERRADA, e o que sobra é outra coisa
 
