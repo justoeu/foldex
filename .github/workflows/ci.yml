@@ -230,6 +230,14 @@ jobs:
         # document went out with none of the six while /assets/*.js carried all
         # of them.
         run: bash scripts/test-nginx-headers.sh
+      - name: nginx rate limits key on the real client, and forged headers do not
+        # Boots the real config in every WEB_TRUSTED_PROXY_CIDRS /
+        # WEB_CLOUDFLARE_CLIENT_IP mode with each client as its own container,
+        # so nginx sees real peer addresses. Keyed on the peer behind Cloudflare
+        # + Traefik, one script throttled login for every user; trusting too
+        # much instead lets a header choose its own bucket. Both look the same
+        # in the config file.
+        run: bash scripts/test-nginx-client-ip.sh
       - name: bun audit (informational)
         working-directory: web
         # CVE scan for npm packages. Same informational-only contract as

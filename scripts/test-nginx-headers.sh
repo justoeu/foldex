@@ -66,6 +66,11 @@ if ! grep -q "$PUBLIC_HOST" "$TMP/conf.d/default.conf"; then
   exit 1
 fi
 
+# nginx.main.conf includes the client-IP file this script writes at start; run
+# the shipped one, with no environment, exactly as the image does.
+cp "$ROOT/web/entrypoint-client-ip.sh" "$TMP/35-foldex-client-ip.sh"
+chmod 755 "$TMP/35-foldex-client-ip.sh"
+
 # `backend` must RESOLVE or nginx refuses to start — proxy_pass with a literal
 # hostname resolves once at boot. Pointing it at loopback with nothing listening
 # is deliberate: the proxied locations then answer 502, which is how this script
@@ -76,6 +81,7 @@ docker run --rm -d --name "$NAME" -p 127.0.0.1:0:8443 -p 127.0.0.1:0:8080 \
   -v "$TMP/conf.d/default.conf:/etc/nginx/conf.d/default.conf:ro" \
   -v "$TMP/html:/usr/share/nginx/html:ro" \
   -v "$TMP/certs:/etc/nginx/certs:ro" \
+  -v "$TMP/35-foldex-client-ip.sh:/docker-entrypoint.d/35-foldex-client-ip.sh:ro" \
   "$IMAGE" >/dev/null
 
 TLS_PORT=$(docker port "$NAME" 8443 | head -1 | sed 's/.*://')

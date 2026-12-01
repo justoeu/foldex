@@ -241,6 +241,27 @@ Estreito de propósito:
 instalação atrás de outro proxy, `limit_req_zone $binary_remote_addr` limita o proxy —
 mesmo defeito do G5, uma camada acima.
 
+**Resolvido como opt-in (2026-12-01).** Em produção (Cloudflare → Traefik → nginx) a
+ressalva deixou de ser hipótese: o par do nginx é o Traefik, e 3 logins/s de um único
+endereço respondiam 429 para todo mundo; o backend, por sua vez, resolvia o cliente como o
+edge do Cloudflare, porque o Traefik sem `forwardedHeaders.trustedIPs` descarta o XFF
+recebido e escreve o próprio par. As zonas agora chaveiam em `$fx_client_key` e as
+locations mandam `X-Forwarded-For $fx_forwarded_for`, definidos por
+`web/entrypoint-client-ip.sh` no start do container:
+
+- **Sem env (default):** idênticos a `$binary_remote_addr` e `$proxy_add_x_forwarded_for`.
+- **`WEB_TRUSTED_PROXY_CIDRS`:** `ngx_http_realip_module` caminha o XFF pela direita
+  pulando essas redes; o backend recebe **só** o cliente resolvido, nunca a cadeia — com
+  a cadeia, um cliente resolvido dentro do `TRUSTED_PROXY_IPS` faria o backend andar para
+  a esquerda, para hops escritos pelo cliente.
+- **`+ WEB_CLOUDFLARE_CLIENT_IP=true`:** se o hop resolvido está nas faixas publicadas do
+  Cloudflare **e** `CF-Connecting-IP` é um único endereço sintaticamente válido, ele é o
+  cliente; qualquer outra coisa chaveia pelo hop — nunca por chave vazia, que o
+  `limit_req` não contabiliza.
+
+Não é inferido porque é a mesma decisão que o INV-007 tira do código. Valor inválido
+recusa o start (fail closed); `/0` é recusado. Prova: `scripts/test-nginx-client-ip.sh`.
+
 ### 4.5 `TRUSTED_PROXY_IPS` — a premissa original estava ERRADA, e o que sobra é outra coisa
 
 **Decisão: revista. Ver a correção abaixo.**

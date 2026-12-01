@@ -343,3 +343,23 @@ func TestIsLoopbackBind(t *testing.T) {
 		}
 	}
 }
+
+// The contract with web/entrypoint-client-ip.sh, under the production trust set.
+// With WEB_TRUSTED_PROXY_CIDRS on, nginx sends ONE hop — the client it resolved —
+// and this walk must adopt it as-is. The last case is what nginx sent before
+// that knob existed, behind Cloudflare + Traefik: Traefik wrote the edge, nginx
+// appended Traefik, and every user became a Cloudflare PoP.
+func TestTheHopNginxResolvedIsTheClient(t *testing.T) {
+	t.Parallel()
+	trusted := nets(t, "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16")
+	const nginx = "10.0.3.4:40000"
+	for xff, want := range map[string]string{
+		"198.51.100.20":        "198.51.100.20",
+		"2001:db8::42":         "2001:db8::42",
+		"172.64.1.1, 10.0.2.2": "172.64.1.1",
+	} {
+		if got := seen(t, trusted, nginx, map[string]string{"X-Forwarded-For": xff}); got != want {
+			t.Errorf("X-Forwarded-For %q from nginx -> RemoteAddr %q, want %q", xff, got, want)
+		}
+	}
+}
