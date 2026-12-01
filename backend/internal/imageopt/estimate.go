@@ -1,6 +1,7 @@
 package imageopt
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 )
@@ -38,7 +39,7 @@ func estimateBytes(format string, cfg image.Config, data []byte, maxDim int) int
 func decodeBytes(format string, model color.Model, w, h int64, data []byte) int64 {
 	switch format {
 	case "png":
-		n := w * h * pngBytesPerPixel(model)
+		n := w * h * pngBytesPerPixel(pngDecodedModel(model, data))
 		// Adam7: the decoder allocates the full frame first and then one image
 		// per pass; the passes together are another full frame, and the GC is
 		// under no obligation to reclaim them between passes.
@@ -79,19 +80,97 @@ func decodeBytes(format string, model color.Model, w, h int64, data []byte) int6
 		return w * h * 2
 	case "webp":
 		pw, ph := roundUp(w, 16), roundUp(h, 16)
-		switch model {
-		case color.YCbCrModel: // lossy VP8: 4:2:0 YCbCr in whole macroblocks
-			return pw * ph * 2
-		case color.NYCbCrAModel:
-			// Lossy + alpha: YCbCr, the alpha plane, and the alpha channel
-			// decoded as a lossless NRGBA (with its transform copy) and then
-			// extracted.
-			return pw * ph * 12
-		default: // lossless VP8L: NRGBA plus a transform's full-size copy
-			return w * h * 8
+		// Lossy VP8: 4:2:0 YCbCr in whole macroblocks.
+		lossy := pw * ph * 2
+		// Lossy + alpha: YCbCr, the alpha plane, and the alpha channel decoded
+		// as a lossless NRGBA (with its transform copy) and then extracted.
+		lossyAlpha := pw * ph * 12
+		// Lossless VP8L: NRGBA plus a transform's full-size copy (colour
+		// indexing expands packed pixels into a second buffer).
+		lossless := w * h * 8
+		// The colour model is NOT the bitstream: a VP8X header reports YCbCr
+		// or NYCbCrA whatever follows it, and x/image/webp accepts a VP8L
+		// chunk after either. The chunk the decoder will actually reach says
+		// which cost applies.
+		switch webpImageChunk(data) {
+		case "VP8L":
+			return lossless
+		case "VP8 ":
+			if model == color.NYCbCrAModel {
+				return lossyAlpha
+			}
+			return lossy
 		}
+		return max(lossyAlpha, lossless)
 	}
 	return w * h * 8
+}
+
+// pngDecodedModel corrects the model png.DecodeConfig reports for what
+// png.Decode will return. For grey and truecolour images DecodeConfig stops
+// at IHDR, so it never sees a tRNS chunk — and with one, the decoder returns
+// NRGBA instead of Gray/RGBA and NRGBA64 instead of Gray16/RGBA64: four times
+// the bytes for a grey image, and an attacker picks the header.
+func pngDecodedModel(model color.Model, data []byte) color.Model {
+	switch model {
+	case color.GrayModel, color.Gray16Model, color.RGBAModel, color.RGBA64Model:
+	default:
+		return model // paletted and alpha-carrying models are what they say
+	}
+	if !pngTRNSBeforeIDAT(data) {
+		return model
+	}
+	if model == color.GrayModel || model == color.RGBAModel {
+		return color.NRGBAModel
+	}
+	return color.NRGBA64Model
+}
+
+// pngTRNSBeforeIDAT walks the chunk headers between the signature and the
+// first IDAT — the only place image/png honours tRNS — and reports whether one
+// is there. Each step jumps a whole chunk by its declared length, so the walk
+// costs one comparison per chunk and allocates nothing. A chunk list it cannot
+// follow is answered "yes", the larger charge; image.Decode rejects such a
+// file anyway.
+func pngTRNSBeforeIDAT(data []byte) bool {
+	const sigLen, chunkFraming = 8, 12 // length + type + CRC
+	for i := sigLen; ; {
+		if len(data)-i < 8 {
+			return true
+		}
+		switch string(data[i+4 : i+8]) {
+		case "tRNS":
+			return true
+		case "IDAT":
+			return false
+		}
+		n := binary.BigEndian.Uint32(data[i : i+4])
+		if n > 0x7fffffff || int64(n) > int64(len(data)-i-chunkFraming) {
+			return true
+		}
+		i += chunkFraming + int(n)
+	}
+}
+
+// webpImageChunk returns the FourCC of the first VP8 or VP8L chunk in a RIFF
+// WebP — the chunk x/image/webp decodes, whatever a VP8X header before it
+// promised — or "" when the chunk list cannot be followed to one. Like the
+// PNG walk, it jumps whole chunks and allocates nothing.
+func webpImageChunk(data []byte) string {
+	const riffHeader = 12 // "RIFF", size, "WEBP"
+	for i := riffHeader; len(data)-i >= 8; {
+		id := string(data[i : i+4])
+		if id == "VP8 " || id == "VP8L" {
+			return id
+		}
+		n := int64(binary.LittleEndian.Uint32(data[i+4 : i+8]))
+		n += n & 1 // RIFF pads odd-sized chunks
+		if n > int64(len(data)-i-8) {
+			return ""
+		}
+		i += 8 + int(n)
+	}
+	return ""
 }
 
 func pngBytesPerPixel(model color.Model) int64 {

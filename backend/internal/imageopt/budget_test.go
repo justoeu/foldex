@@ -3,6 +3,7 @@ package imageopt
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"runtime/metrics"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -139,6 +141,19 @@ func TestEstimate_CoversMeasuredAllocation(t *testing.T) {
 		{"jpeg ycbcr 3000x2000", jpegSrc, storeMaxDim},
 		{"jpeg gray 3000x2000", grayJPEG, storeMaxDim},
 		{"gif 3000x2000", gifBuf.Bytes(), storeMaxDim},
+		// tRNS sits after IHDR, where png.DecodeConfig has already stopped
+		// reading, and turns Gray/Gray16/RGBA/RGBA64 into NRGBA/NRGBA64.
+		{"png gray8+tRNS 4000x3000 (decodes to NRGBA)", testsupport.StreamPNGTransparent(t, 4000, 3000, testsupport.PNGGray, 8, false), storeMaxDim},
+		{"png gray16+tRNS 3000x2000 (decodes to NRGBA64)", testsupport.StreamPNGTransparent(t, 3000, 2000, testsupport.PNGGray, 16, false), storeMaxDim},
+		{"png gray16+tRNS interlaced 3000x2000", testsupport.StreamPNGTransparent(t, 3000, 2000, testsupport.PNGGray, 16, true), storeMaxDim},
+		{"png rgb8+tRNS 4000x3000 (decodes to NRGBA)", testsupport.StreamPNGTransparent(t, 4000, 3000, testsupport.PNGRGB, 8, false), storeMaxDim},
+		{"png rgb16+tRNS 3000x2000 (decodes to NRGBA64)", testsupport.StreamPNGTransparent(t, 3000, 2000, testsupport.PNGRGB, 16, false), storeMaxDim},
+		// A VP8X header reports YCbCr, but the chunk after it may be VP8L.
+		{"webp lossless 3000x2000", testsupport.StreamWebPLossless(t, 3000, 2000, false, 0), storeMaxDim},
+		{"webp VP8X-wrapped lossless 3000x2000", testsupport.StreamWebPLossless(t, 3000, 2000, true, 0), storeMaxDim},
+		{"webp VP8X-wrapped lossless 16-colour palette 3000x2000", testsupport.StreamWebPLossless(t, 3000, 2000, true, 16), storeMaxDim},
+		{"webp lossless 2-colour palette 3000x2000", testsupport.StreamWebPLossless(t, 3000, 2000, false, 2), storeMaxDim},
+		{"webp VP8X-wrapped lossless 1500x1000 with MaxDim 0", testsupport.StreamWebPLossless(t, 1500, 1000, true, 16), 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -154,6 +169,33 @@ func TestEstimate_CoversMeasuredAllocation(t *testing.T) {
 			t.Logf("estimate %6.1f MiB, allocated %6.1f MiB (%.0f%%), peak HeapInuse %6.1f MiB over a %.1f MiB baseline",
 				float64(est)/mib, float64(got.total)/mib, 100*float64(got.total)/float64(est),
 				float64(got.peakInuse)/mib, float64(got.baseInuse)/mib)
+		})
+	}
+}
+
+// TestOptimize_HeaderModelThatUnderstatesTheDecodeIsChargedForTheDecode: two
+// headers report a cheaper colour model than the decoder then produces. A grey
+// PNG's tRNS chunk comes after IHDR, where png.DecodeConfig stops reading, and
+// makes the decoder return NRGBA64 (8 B/px) for what the header calls Gray16
+// (2 B/px); a VP8X header reports YCbCr (lossy, 2 B/px) and the decoder then
+// accepts a lossless VP8L chunk, NRGBA plus a transform copy. Charged from the
+// header alone, the 7071² PNG was admitted at ~150 MiB and allocated ~429 MiB,
+// the 7000² WebP admitted at ~147 MiB and allocated ~257 MiB. Charged for
+// what actually decodes, both exceed the whole budget and are refused before
+// any framebuffer exists.
+func TestOptimize_HeaderModelThatUnderstatesTheDecodeIsChargedForTheDecode(t *testing.T) {
+	cases := map[string][]byte{
+		"png gray16+tRNS 7071x7071":    testsupport.StreamPNGTransparent(t, 7071, 7071, testsupport.PNGGray, 16, false),
+		"webp VP8X+VP8L 7000x7000":     testsupport.StreamWebPLossless(t, 7000, 7000, true, 0),
+		"webp VP8X+VP8L 7000x7000 pal": testsupport.StreamWebPLossless(t, 7000, 7000, true, 16),
+	}
+	for name, data := range cases {
+		t.Run(name, func(t *testing.T) {
+			require.Less(t, len(data), 5<<20, "the attack must fit the upload cap to be an attack")
+			var err error
+			got := measure(func() { _, err = OptimizeForStore(context.Background(), data) })
+			require.ErrorIs(t, err, ErrTooLarge, "charged %d MiB", estimateFor(t, data, storeMaxDim)/mib)
+			assert.Less(t, got.total, uint64(4*mib), "refusal must come from the header, before any framebuffer")
 		})
 	}
 }
@@ -255,6 +297,80 @@ func TestBudget_TwentyParallelOptimizationsNeverExceedIt(t *testing.T) {
 		"heap in use outgrew the budget: released frames are not being collected before reuse")
 	t.Logf("%d parallel 3000x2000 8-bit PNGs: estimate %.1f MiB each (%d fit at once), peak charged %.1f MiB of %d MiB, peak HeapInuse %.1f MiB, allocated %.1f MiB in total",
 		n, float64(est)/mib, b.total/est, float64(b.peak.Load())/mib, b.total/mib, float64(got.peakInuse)/mib, float64(got.total)/mib)
+}
+
+// TestBudget_UncontendedDecodesDoNotForceACollectionEach: one decode at a time
+// never needs the heap cleaned for it — the room it is about to use is far
+// larger than what the previous one left behind — so forcing a GC cycle at
+// every release (the first version of this budget) only paid a full mark of
+// the server's live heap per image: 40 forced cycles for 40 images, measured
+// at 7.3 s of GC CPU with a 123 MiB live heap. A cycle is forced only once
+// uncollected releases would crowd the room an admission needs.
+func TestBudget_UncontendedDecodesDoNotForceACollectionEach(t *testing.T) {
+	const n = 12
+	data := testsupport.StreamPNG(t, 3000, 2000, testsupport.PNGRGB, 8, false)
+	b := swapBudget(t, DefaultBudgetBytes, time.Minute)
+	est := estimateFor(t, data, storeMaxDim)
+	require.GreaterOrEqual(t, est, b.total/8, "each reservation must be one the old policy collected after")
+
+	forced := func() uint64 {
+		s := []metrics.Sample{{Name: "/gc/cycles/forced:gc-cycles"}}
+		metrics.Read(s)
+		return s[0].Value.Uint64()
+	}
+	runtime.GC()
+	before := forced()
+	for range n {
+		_, err := OptimizeForStore(context.Background(), data)
+		require.NoError(t, err)
+	}
+	got := forced() - before
+	// At most one forced cycle per total/est releases: the ledger fills with
+	// ~est per image and is cleaned only when the next one would not fit.
+	assert.LessOrEqual(t, got, uint64(n/int(b.total/est)), "forced %d collections for %d sequential decodes", got, n)
+	assert.Zero(t, b.inUse.Load())
+	t.Logf("%d sequential decodes of %.1f MiB: %d forced GC cycles", n, float64(est)/mib, got)
+}
+
+// TestBudget_AdmissionCollectsOnlyWhenReleasedBytesCrowdTheRoom drives the
+// ledger with the runtime's cycle counter frozen (no natural GC "helps") and
+// counts the forced collections it asks for.
+func TestBudget_AdmissionCollectsOnlyWhenReleasedBytesCrowdTheRoom(t *testing.T) {
+	b := swapBudget(t, 100*mib, time.Second)
+	var cycles uint64 = 10
+	gcs := 0
+	prevGC, prevCycles := forceGC, completedGCCycles
+	forceGC = func() { gcs++; cycles++ }
+	completedGCCycles = func() uint64 { return cycles }
+	t.Cleanup(func() { forceGC, completedGCCycles = prevGC, prevCycles })
+
+	hold := func(n int64) func() {
+		r, err := b.acquire(context.Background(), n)
+		require.NoError(t, err)
+		return r
+	}
+	hold(40 * mib)()
+	hold(40 * mib)() // 40 uncollected + 40 = 80 ≤ 100: clean enough
+	assert.Zero(t, gcs)
+	r := hold(40 * mib) // 80 uncollected + 40 > 100: collect first
+	assert.Equal(t, 1, gcs)
+	assert.Empty(t, b.garbage, "a forced cycle clears everything released before it")
+	r()
+	cycles++           // one cycle completes on its own
+	r = hold(30 * mib) // 40 uncollected + 30: no
+	assert.Equal(t, 1, gcs)
+	r()
+	assert.Len(t, b.garbage, 2, "runs released in different cycles stay apart")
+
+	// Two cycles completing on their own after a release reclaim it: the
+	// first may have marked the frame while it was still referenced.
+	r = hold(90 * mib)
+	assert.Equal(t, 2, gcs, "one natural cycle is not proof: 70 MiB still counts against 10 MiB of room")
+	r()
+	cycles += 2
+	hold(90 * mib)()
+	assert.Equal(t, 2, gcs, "two natural cycles after the release are")
+	assert.Zero(t, b.inUse.Load())
 }
 
 // TestBudget_ExcessGetsBusyAfterABoundedWait: with the budget full, every
@@ -386,9 +502,61 @@ func TestDecodeBytes_ConservativeFallbacks(t *testing.T) {
 	assert.Equal(t, int64(32*32*(8+16)), decodeBytes("jpeg", color.CMYKModel, 1, 1, nil), "CMYK, progressive")
 	assert.Equal(t, int64(32*32*(7)), decodeBytes("jpeg", color.RGBAModel, 1, 1, []byte{0xFF, 0xD8, 0xFF, 0xC0, 0, 2}))
 	assert.Equal(t, int64(32*32*(1+4)), decodeBytes("jpeg", color.GrayModel, 1, 1, nil))
-	assert.Equal(t, int64(16*16*2), decodeBytes("webp", color.YCbCrModel, 1, 1, nil))
-	assert.Equal(t, int64(16*16*12), decodeBytes("webp", color.NYCbCrAModel, 1, 1, nil))
-	assert.Equal(t, int64(8), decodeBytes("webp", color.NRGBAModel, 1, 1, nil))
+	riff := func(chunks ...string) []byte { // empty-bodied chunks after a RIFF/WEBP header
+		out := []byte("RIFF\x00\x00\x00\x00WEBP")
+		for _, c := range chunks {
+			out = append(out, c...)
+			out = append(out, 0, 0, 0, 0)
+		}
+		return out
+	}
+	assert.Equal(t, int64(16*16*2), decodeBytes("webp", color.YCbCrModel, 1, 1, riff("VP8 ")))
+	assert.Equal(t, int64(16*16*2), decodeBytes("webp", color.YCbCrModel, 1, 1, riff("VP8X", "ICCP", "VP8 ")))
+	assert.Equal(t, int64(16*16*12), decodeBytes("webp", color.NYCbCrAModel, 1, 1, riff("VP8X", "ALPH", "VP8 ")))
+	assert.Equal(t, int64(8), decodeBytes("webp", color.NRGBAModel, 1, 1, riff("VP8L")))
+	// The header's model does not choose the cost; the bitstream does.
+	assert.Equal(t, int64(8), decodeBytes("webp", color.YCbCrModel, 1, 1, riff("VP8X", "VP8L")))
+	assert.Equal(t, int64(16*16*12), decodeBytes("webp", color.YCbCrModel, 1, 1, nil), "unreadable chunk list: the larger of both")
+}
+
+func TestWebPImageChunk_FollowsTheChunkList(t *testing.T) {
+	hdr := []byte("RIFF\x00\x00\x00\x00WEBP")
+	chunk := func(id string, body ...byte) []byte {
+		out := append([]byte(id), byte(len(body)), 0, 0, 0)
+		out = append(out, body...)
+		if len(body)%2 == 1 {
+			out = append(out, 0) // RIFF padding
+		}
+		return out
+	}
+	cat := func(parts ...[]byte) []byte { return bytes.Join(append([][]byte{hdr}, parts...), nil) }
+
+	assert.Equal(t, "VP8L", webpImageChunk(cat(chunk("VP8X", make([]byte, 10)...), chunk("EXIF", 1, 2, 3), chunk("VP8L", 0x2f))), "odd chunk padded")
+	assert.Equal(t, "VP8 ", webpImageChunk(cat(chunk("VP8X", make([]byte, 10)...), chunk("VP8 ", 0))))
+	assert.Empty(t, webpImageChunk(cat(chunk("VP8X", make([]byte, 10)...))), "no image chunk")
+	assert.Empty(t, webpImageChunk(cat([]byte("ICCP\xff\xff\x00\x00"))), "chunk longer than the file")
+	assert.Empty(t, webpImageChunk(hdr[:6]), "truncated header")
+}
+
+func TestPNGTRNSBeforeIDAT_WalksOnlyTheHeaderChunks(t *testing.T) {
+	for _, ct := range []byte{testsupport.PNGGray, testsupport.PNGRGB} {
+		assert.False(t, pngTRNSBeforeIDAT(testsupport.StreamPNG(t, 8, 8, ct, 8, false)))
+		assert.True(t, pngTRNSBeforeIDAT(testsupport.StreamPNGTransparent(t, 8, 8, ct, 16, false)))
+	}
+	opaque := testsupport.StreamPNG(t, 8, 8, testsupport.PNGGray, 8, false)
+	assert.True(t, pngTRNSBeforeIDAT(opaque[:40]), "cut inside the IDAT header: assume the worst")
+	bogus := append([]byte(nil), opaque...)
+	binary.BigEndian.PutUint32(bogus[8:12], 0xFFFFFFF0) // IHDR length past the end
+	assert.True(t, pngTRNSBeforeIDAT(bogus))
+
+	// Only grey and truecolour change model; the rest pass through untouched.
+	trns := testsupport.StreamPNGTransparent(t, 8, 8, testsupport.PNGGray, 8, false)
+	assert.Equal(t, color.NRGBAModel, pngDecodedModel(color.GrayModel, trns))
+	assert.Equal(t, color.NRGBA64Model, pngDecodedModel(color.Gray16Model, trns))
+	assert.Equal(t, color.NRGBAModel, pngDecodedModel(color.RGBAModel, trns))
+	assert.Equal(t, color.NRGBA64Model, pngDecodedModel(color.RGBA64Model, trns))
+	assert.Equal(t, color.NRGBA64Model, pngDecodedModel(color.NRGBA64Model, trns))
+	assert.Equal(t, color.Gray16Model, pngDecodedModel(color.Gray16Model, opaque))
 }
 
 func TestPrescaleFactor(t *testing.T) {

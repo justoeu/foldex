@@ -345,6 +345,56 @@ func TestWorker_ScreenshotFallbackRejectsDecodeBombWithoutPublication(t *testing
 	assert.Equal(t, links.StatusOK, repo.work.PreviewStatus)
 }
 
+// TestWorker_ScreenshotFallbackBusyBudgetLeavesTheRowForRecovery: a full
+// image-decode budget is the server's transient state, not a verdict on the
+// page. Releasing the row (as for a rejected image) would end the fallback for
+// this link for good; it must stay pending so the recovery sweep retries it,
+// and that retry must then publish.
+func TestWorker_ScreenshotFallbackBusyBudgetLeavesTheRowForRecovery(t *testing.T) {
+	t.Setenv("PREVIEW_STRICT_SSRF", "0")
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<html><head><title>plain</title></head></html>`)
+	}))
+	t.Cleanup(target.Close)
+
+	const linkID int64 = 44
+	claimAt := time.Date(2026, time.August, 16, 14, 0, 0, 0, time.UTC)
+	repo := &fakePreviewRepo{
+		work: links.PreviewWork{
+			ID: linkID, URL: target.URL, PreviewStatus: links.StatusPending,
+			UpdatedAt: claimAt, Generation: 9,
+		},
+		nextUpdatedAt: claimAt.Add(time.Second),
+	}
+	shot := &fakeScreenshotter{payload: workerTestPNG(t)}
+	uploader := &fakeUploader{}
+	w := NewWorker(nil, 1, time.Second, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	w.repo = repo
+	w.screenshotURLPolicy = func(context.Context, string) bool { return true }
+	w.WithScreenshotFallback(shot, uploader)
+
+	release, err := imageopt.HoldBudgetForTest(context.Background(), imageopt.BudgetBytes())
+	require.NoError(t, err)
+	w.process(context.Background(), previewJob{id: linkID})
+	release()
+
+	require.Equal(t, 1, shot.calls)
+	assert.Zero(t, uploader.calls)
+	assert.Empty(t, repo.publications)
+	assert.Empty(t, repo.finishes, "a busy budget must not release the row: that would skip the fallback for good")
+	assert.Equal(t, links.StatusPending, repo.work.PreviewStatus, "the row stays in the recovery queue")
+
+	// The recovery sweep's claim of the still-pending row.
+	w.process(context.Background(), previewJob{id: linkID, work: repo.work, claimed: true})
+
+	assert.Equal(t, 2, shot.calls)
+	require.Equal(t, 1, uploader.calls)
+	require.Len(t, repo.publications, 1)
+	require.NotNil(t, repo.work.OGImageURL)
+	assert.Equal(t, links.StatusOK, repo.work.PreviewStatus)
+}
+
 func TestProcess_RecoveryProjectionAvoidsPerItemHydration(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	imageURL := "/api/files/images/42.jpg"

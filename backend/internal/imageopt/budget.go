@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"runtime"
+	"runtime/metrics"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -56,6 +58,23 @@ type budget struct {
 
 	inUse atomic.Int64
 	peak  atomic.Int64
+
+	// The heap ledger. The semaphore bounds bytes HELD; the Go heap also
+	// carries reservations released but not yet collected. mu guards garbage
+	// and every change to inUse, so "held + uncollected" is read consistently;
+	// gcMu serialises the forced collections so two admissions that both find
+	// the room dirty run one cycle, not two.
+	mu      sync.Mutex
+	gcMu    sync.Mutex
+	garbage []released
+	seq     uint64
+}
+
+// released is a run of reservations given back during one GC cycle.
+type released struct {
+	bytes int64
+	cycle uint64 // completed GC cycles when the last of them was released
+	seq   uint64 // release sequence number of the last of them
 }
 
 func newBudget(total int64, wait time.Duration) *budget {
@@ -93,6 +112,82 @@ func (b *budget) acquire(ctx context.Context, need int64) (func(), error) {
 		}
 		return nil, fmt.Errorf("%w: needed ~%d MiB of %d MiB", ErrBusy, need>>20, b.total>>20)
 	}
+	b.admit(need)
+	var once atomic.Bool
+	return func() {
+		if once.CompareAndSwap(false, true) {
+			b.release(need)
+		}
+	}, nil
+}
+
+// admit books need bytes the semaphore already granted, first making sure
+// the heap has the room the ledger promises. Bytes released but not yet
+// collected still occupy the heap; if they exceed the room left after this
+// reservation, the decode about to run would push the heap past the budget,
+// so one collection runs first — on the goroutine that needs the room, before
+// it allocates. When the room is clean (the common, uncontended case, or the
+// runtime's own cycles already reclaimed it) nothing is forced.
+//
+// The previous policy forced a cycle at every release ≥ total/8, needed or
+// not. Measured with a 123 MiB pointer-rich live heap standing in for the rest
+// of the server: 40 sequential 3000×2000 PNGs forced 40 cycles and 7.3 s of GC
+// CPU, 200 sequential 1280×900 screenshots forced 200 cycles and 37 s of GC
+// CPU — each forced cycle marks the whole live heap. Charging the
+// collection to the admission that actually needs the room keeps the heap
+// bound and removes those cycles: TestBudget_UncontendedDecodesDoNotForceACollectionEach
+// pins the count, TestBudget_TwentyParallelOptimizationsNeverExceedIt the heap.
+func (b *budget) admit(need int64) {
+	b.mu.Lock()
+	if !b.dirtyLocked(need) {
+		b.bookLocked(need)
+		b.mu.Unlock()
+		return
+	}
+	b.mu.Unlock()
+
+	b.gcMu.Lock()
+	defer b.gcMu.Unlock()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.dirtyLocked(need) { // another admission may have collected meanwhile
+		upTo := b.seq
+		b.mu.Unlock()
+		forceGC()
+		b.mu.Lock()
+		// runtime.GC returns after a full cycle that began after the call,
+		// so everything released before it is gone. Runs released during the
+		// cycle may have been marked live and stay on the books.
+		kept := b.garbage[:0]
+		for _, r := range b.garbage {
+			if r.seq > upTo {
+				kept = append(kept, r)
+			}
+		}
+		b.garbage = kept
+	}
+	b.bookLocked(need)
+}
+
+// dirtyLocked reports whether uncollected released bytes exceed the room left
+// once need is booked. Runs the runtime has certainly swept are dropped first:
+// a cycle that STARTED after a release reclaims it, and the cycle two
+// completions later is the first one guaranteed to have started after it.
+func (b *budget) dirtyLocked(need int64) bool {
+	now := completedGCCycles()
+	var dirty int64
+	kept := b.garbage[:0]
+	for _, r := range b.garbage {
+		if now < r.cycle+2 {
+			kept = append(kept, r)
+			dirty += r.bytes
+		}
+	}
+	b.garbage = kept
+	return b.inUse.Load()+need+dirty > b.total
+}
+
+func (b *budget) bookLocked(need int64) {
 	now := b.inUse.Add(need)
 	for {
 		p := b.peak.Load()
@@ -100,26 +195,35 @@ func (b *budget) acquire(ctx context.Context, need int64) (func(), error) {
 			break
 		}
 	}
-	var once atomic.Bool
-	return func() {
-		if once.CompareAndSwap(false, true) {
-			// The budget counts bytes HELD; the Go heap also carries bytes
-			// released but not yet collected, and with GOGC=100 a just-freed
-			// 100 MiB frame can sit there while the next waiter decodes its
-			// own. Measured: 20 parallel decodes under a 256 MiB budget
-			// peaked at 311 MiB HeapInuse without this, 190 MiB with it.
-			// Collecting BEFORE handing the room on is what makes the budget
-			// a bound on the heap and not only on the ledger. The frames are
-			// pointer-free, so the cycle is cheap, and it only runs for
-			// reservations large enough to matter.
-			if need >= b.total/8 {
-				runtime.GC()
-			}
-			b.inUse.Add(-need)
-			b.sem.Release(need)
-		}
-	}, nil
 }
+
+// release moves need bytes from held to uncollected, then hands the room on.
+// It never collects: the admission that needs the room decides that.
+func (b *budget) release(need int64) {
+	b.mu.Lock()
+	b.seq++
+	cycle := completedGCCycles()
+	if n := len(b.garbage); n > 0 && b.garbage[n-1].cycle == cycle {
+		b.garbage[n-1].bytes += need
+		b.garbage[n-1].seq = b.seq
+	} else {
+		b.garbage = append(b.garbage, released{bytes: need, cycle: cycle, seq: b.seq})
+	}
+	b.inUse.Add(-need)
+	b.mu.Unlock()
+	b.sem.Release(need)
+}
+
+// forceGC and completedGCCycles are variables so a test can drive the ledger
+// deterministically; production uses the runtime's own.
+var (
+	forceGC           = runtime.GC
+	completedGCCycles = func() uint64 {
+		s := [1]metrics.Sample{{Name: "/gc/cycles/total:gc-cycles"}}
+		metrics.Read(s[:])
+		return s[0].Value.Uint64()
+	}
+)
 
 // SetRetryAfter adds the Retry-After header when err is ErrBusy. Handlers call
 // it before writing the envelope RejectHTTP/AdmitHTTP chose, so the header and

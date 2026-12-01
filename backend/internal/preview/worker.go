@@ -395,6 +395,10 @@ func (w *Worker) finishScreenshotFallback(ctx context.Context, link links.Previe
 	followup, finishAt := w.maybeScreenshot(ctx, link.ID, link.URL, link.Generation, link.UpdatedAt)
 	switch followup {
 	case screenshotFinished:
+	case screenshotRetryLater:
+		// The row stays pending, which is the worker's own retry queue: the
+		// recovery sweep (requeueLoop) picks every pending row up again on its
+		// next pass, re-fetches and re-captures it.
 	case screenshotNeedsRelease, screenshotAbort:
 		if _, uErr := w.repo.SystemFinishScreenshotFallback(ctx, link.ID, finishAt, link.Generation); uErr != nil {
 			w.logger.Error("status flip after screenshot fallback", "err", uErr)
@@ -408,6 +412,10 @@ const (
 	screenshotFinished screenshotFollowup = iota
 	screenshotNeedsRelease
 	screenshotAbort
+	// screenshotRetryLater leaves the row pending for the recovery sweep: the
+	// failure was the server's (a full image-decode budget), not the page's,
+	// and releasing the row would skip the fallback for this link for good.
+	screenshotRetryLater
 )
 
 func (w *Worker) maybeScreenshot(ctx context.Context, id int64, pageURL string, generation int64, knownAt time.Time) (screenshotFollowup, time.Time) {
@@ -440,6 +448,10 @@ func (w *Worker) maybeScreenshot(ctx context.Context, id int64, pageURL string, 
 	}
 
 	opt, err := imageopt.OptimizeForStore(ctx, png)
+	if errors.Is(err, imageopt.ErrBusy) {
+		w.logger.Warn("screenshot fallback deferred: image budget busy", "link_id", id)
+		return screenshotRetryLater, time.Time{}
+	}
 	if err != nil {
 		// Storing the original would skip INV-077 re-encode and, for
 		// ErrTooLarge, leave a payload that OOMs any decoder of /api/files.

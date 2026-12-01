@@ -7,6 +7,8 @@ import (
 	"image/color"
 	"image/png"
 	"testing"
+
+	_ "golang.org/x/image/webp"
 )
 
 func TestBombPNGDeclaresBombDimensions(t *testing.T) {
@@ -48,5 +50,62 @@ func TestStreamPNGDecodesToTheDeclaredModel(t *testing.T) {
 	}
 	if _, ok := pal.(*image.Paletted); !ok {
 		t.Fatalf("paletted stream decoded to %T", pal)
+	}
+}
+
+func TestStreamPNGTransparentDecodesToNonPremultipliedAlpha(t *testing.T) {
+	cases := []struct {
+		colorType, depth byte
+		header, decoded  color.Model
+	}{
+		{PNGGray, 8, color.GrayModel, color.NRGBAModel},
+		{PNGGray, 16, color.Gray16Model, color.NRGBA64Model},
+		{PNGRGB, 8, color.RGBAModel, color.NRGBAModel},
+		{PNGRGB, 16, color.RGBA64Model, color.NRGBA64Model},
+	}
+	for _, tc := range cases {
+		data := StreamPNGTransparent(t, 37, 23, tc.colorType, tc.depth, false)
+		cfg, err := png.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The gap the fixture exists to reproduce: the header says one model,
+		// the decoder returns another.
+		if cfg.ColorModel != tc.header || img.ColorModel() != tc.decoded {
+			t.Fatalf("type %d/%d: header %v, decoded %T", tc.colorType, tc.depth, cfg.ColorModel, img)
+		}
+	}
+}
+
+func TestStreamWebPLosslessDecodes(t *testing.T) {
+	for _, tc := range []struct {
+		vp8x    bool
+		palette int
+		header  color.Model
+	}{
+		{false, 0, color.NRGBAModel},
+		{true, 0, color.YCbCrModel},
+		{false, 16, color.NRGBAModel},
+		{true, 2, color.YCbCrModel},
+	} {
+		data := StreamWebPLossless(t, 37, 23, tc.vp8x, tc.palette)
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("vp8x=%v palette=%d: %v", tc.vp8x, tc.palette, err)
+		}
+		if format != "webp" || cfg.ColorModel != tc.header || cfg.Width != 37 || cfg.Height != 23 {
+			t.Fatalf("vp8x=%v palette=%d: header %s %v %dx%d", tc.vp8x, tc.palette, format, cfg.ColorModel, cfg.Width, cfg.Height)
+		}
+		if _, ok := img.(*image.NRGBA); !ok || img.Bounds().Dx() != 37 || img.Bounds().Dy() != 23 {
+			t.Fatalf("vp8x=%v palette=%d: decoded %T %v", tc.vp8x, tc.palette, img, img.Bounds())
+		}
 	}
 }
