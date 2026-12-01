@@ -439,7 +439,7 @@ func (w *Worker) maybeScreenshot(ctx context.Context, id int64, pageURL string, 
 		return screenshotNeedsRelease, cur.UpdatedAt
 	}
 
-	opt, err := imageopt.OptimizeForStore(png)
+	opt, err := imageopt.OptimizeForStore(ctx, png)
 	if err != nil {
 		// Storing the original would skip INV-077 re-encode and, for
 		// ErrTooLarge, leave a payload that OOMs any decoder of /api/files.

@@ -2,6 +2,7 @@ package imageopt
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -19,14 +20,14 @@ import (
 )
 
 func TestOptimize_RejectsEmptyInput(t *testing.T) {
-	_, err := Optimize(nil, Options{})
+	_, err := Optimize(context.Background(), nil, Options{})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrUnsupportedFormat)
 }
 
 func TestOptimize_RejectsNonImageBytes(t *testing.T) {
 	html := []byte("<!doctype html><html><body>nope</body></html>")
-	_, err := Optimize(html, Options{})
+	_, err := Optimize(context.Background(), html, Options{})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrUnsupportedFormat)
 }
@@ -36,14 +37,14 @@ func TestOptimize_RejectsCorruptPNG(t *testing.T) {
 	// decoder fails partway through.
 	full := encodePNG(t, makeGradient(100, 100, false))
 	corrupt := full[:len(full)/2]
-	_, err := Optimize(corrupt, Options{})
+	_, err := Optimize(context.Background(), corrupt, Options{})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrDecode)
 }
 
 func TestOptimize_PNGDownscaledToCap(t *testing.T) {
 	src := encodePNG(t, makeGradient(2000, 1000, false))
-	res, err := Optimize(src, Options{MaxDim: 1024, Quality: 82})
+	res, err := Optimize(context.Background(), src, Options{MaxDim: 1024, Quality: 82})
 	require.NoError(t, err)
 	assert.True(t, res.Resized)
 	assert.True(t, res.Reencoded)
@@ -60,7 +61,7 @@ func TestOptimize_PNGDownscaledToCap(t *testing.T) {
 
 func TestOptimize_PNGTallerThanWide(t *testing.T) {
 	src := encodePNG(t, makeGradient(600, 1500, false))
-	res, err := Optimize(src, Options{MaxDim: 1024, Quality: 82})
+	res, err := Optimize(context.Background(), src, Options{MaxDim: 1024, Quality: 82})
 	require.NoError(t, err)
 	assert.True(t, res.Resized)
 	cfg := decodeConfig(t, res.Data)
@@ -70,7 +71,7 @@ func TestOptimize_PNGTallerThanWide(t *testing.T) {
 
 func TestOptimize_PNGWithinCapIsNotResized(t *testing.T) {
 	src := encodePNG(t, makeGradient(800, 600, false))
-	res, err := Optimize(src, Options{MaxDim: 1024, Quality: 82})
+	res, err := Optimize(context.Background(), src, Options{MaxDim: 1024, Quality: 82})
 	require.NoError(t, err)
 	assert.False(t, res.Resized)
 	assert.True(t, res.Reencoded, "PNG to JPEG re-encode should run even when no resize")
@@ -86,7 +87,7 @@ func TestOptimize_AlphaCompositedOverWhite(t *testing.T) {
 	// All zeros = fully transparent black. PNG keeps it; JPEG would render
 	// black if alpha wasn't pre-multiplied over white.
 	src := encodePNG(t, img)
-	res, err := Optimize(src, Options{MaxDim: 1024})
+	res, err := Optimize(context.Background(), src, Options{MaxDim: 1024})
 	require.NoError(t, err)
 	require.True(t, res.Reencoded)
 
@@ -102,7 +103,7 @@ func TestOptimize_AlphaCompositedOverWhite(t *testing.T) {
 func TestOptimize_SmallJPEGIsReturnedUntouched(t *testing.T) {
 	// Tiny low-entropy JPEG: re-encoding at q82 should produce >= the source.
 	src := encodeJPEG(t, makeGradient(100, 100, false), 60)
-	res, err := Optimize(src, Options{MaxDim: 1024, Quality: 82})
+	res, err := Optimize(context.Background(), src, Options{MaxDim: 1024, Quality: 82})
 	require.NoError(t, err)
 	assert.False(t, res.Resized)
 	assert.False(t, res.Reencoded, "no-regression guard should keep original bytes")
@@ -113,7 +114,7 @@ func TestOptimize_SmallJPEGIsReturnedUntouched(t *testing.T) {
 
 func TestOptimize_LargeJPEGIsResizedAndShrinks(t *testing.T) {
 	src := encodeJPEG(t, makeGradient(2400, 1200, false), 95)
-	res, err := Optimize(src, Options{MaxDim: 1024, Quality: 82})
+	res, err := Optimize(context.Background(), src, Options{MaxDim: 1024, Quality: 82})
 	require.NoError(t, err)
 	assert.True(t, res.Resized)
 	assert.True(t, res.Reencoded)
@@ -124,7 +125,7 @@ func TestOptimize_LargeJPEGIsResizedAndShrinks(t *testing.T) {
 
 func TestOptimize_StaticGIFConvertsToJPEG(t *testing.T) {
 	src := encodeGIF(t, makeGradient(300, 200, false))
-	res, err := Optimize(src, Options{MaxDim: 1024, Quality: 82})
+	res, err := Optimize(context.Background(), src, Options{MaxDim: 1024, Quality: 82})
 	require.NoError(t, err)
 	assert.False(t, res.Resized)
 	assert.True(t, res.Reencoded)
@@ -134,7 +135,7 @@ func TestOptimize_StaticGIFConvertsToJPEG(t *testing.T) {
 
 func TestOptimize_DefaultQualityWhenZero(t *testing.T) {
 	src := encodePNG(t, makeGradient(900, 700, false))
-	res, err := Optimize(src, Options{MaxDim: 1024})
+	res, err := Optimize(context.Background(), src, Options{MaxDim: 1024})
 	require.NoError(t, err)
 	require.True(t, res.Reencoded)
 	// Sanity: image decodes and dimensions preserved.
@@ -144,16 +145,16 @@ func TestOptimize_DefaultQualityWhenZero(t *testing.T) {
 
 func TestOptimize_LowerQualityProducesSmallerFile(t *testing.T) {
 	src := encodePNG(t, makeGradient(900, 700, false))
-	hi, err := Optimize(src, Options{MaxDim: 1024, Quality: 90})
+	hi, err := Optimize(context.Background(), src, Options{MaxDim: 1024, Quality: 90})
 	require.NoError(t, err)
-	lo, err := Optimize(src, Options{MaxDim: 1024, Quality: 40})
+	lo, err := Optimize(context.Background(), src, Options{MaxDim: 1024, Quality: 40})
 	require.NoError(t, err)
 	assert.Less(t, len(lo.Data), len(hi.Data))
 }
 
 func TestOptimize_NoMaxDimPreservesDimensions(t *testing.T) {
 	src := encodePNG(t, makeGradient(1800, 900, false))
-	res, err := Optimize(src, Options{Quality: 82})
+	res, err := Optimize(context.Background(), src, Options{Quality: 82})
 	require.NoError(t, err)
 	assert.False(t, res.Resized)
 	cfg := decodeConfig(t, res.Data)
@@ -192,7 +193,7 @@ func TestOptimizeForStore_NeverReturnsBytesOnError(t *testing.T) {
 	binary.BigEndian.PutUint32(bomb[20:24], 8_000)
 	binary.BigEndian.PutUint32(bomb[29:33], crc32.ChecksumIEEE(bomb[12:29]))
 
-	res, err := OptimizeForStore(bomb)
+	res, err := OptimizeForStore(context.Background(), bomb)
 	require.ErrorIs(t, err, ErrTooLarge)
 	assert.Empty(t, res.Data, "failed OptimizeForStore must not carry original bytes")
 
@@ -237,7 +238,7 @@ func TestOptimize_RejectsDecodeBomb(t *testing.T) {
 	framebuffer := dim * dim * 4
 	assert.Less(t, len(bomb), framebuffer/50,
 		"a single-colour PNG must stay orders of magnitude below its decoded size")
-	_, err := Optimize(bomb, Options{MaxDim: 1024, Quality: 82})
+	_, err := Optimize(context.Background(), bomb, Options{MaxDim: 1024, Quality: 82})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrTooLarge)
 }
@@ -245,7 +246,7 @@ func TestOptimize_RejectsDecodeBomb(t *testing.T) {
 func TestOptimize_AcceptsUpToPixelCap(t *testing.T) {
 	// 5000x5000 = 25MP — half the cap. Must succeed and downscale.
 	img := encodePNG(t, makeSolid(5000, 5000))
-	res, err := Optimize(img, Options{MaxDim: 1024, Quality: 82})
+	res, err := Optimize(context.Background(), img, Options{MaxDim: 1024, Quality: 82})
 	require.NoError(t, err)
 	assert.True(t, res.Resized)
 	cfg := decodeConfig(t, res.Data)
@@ -260,13 +261,13 @@ func TestOptimize_AcceptsUpToPixelCap(t *testing.T) {
 func TestOptimize_PixelCapBoundary(t *testing.T) {
 	// 7072 x 7072 = 50_013_184 > 50_000_000 → rejected.
 	just := encodePNG(t, makeSolid(7072, 7072))
-	_, err := Optimize(just, Options{MaxDim: 1024})
+	_, err := Optimize(context.Background(), just, Options{MaxDim: 1024})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrTooLarge, "7072x7072 (50.01 MP) must be rejected")
 
 	// 7071 x 7071 = 49_999_041 < 50_000_000 → accepted.
 	under := encodePNG(t, makeSolid(7071, 7071))
-	_, err = Optimize(under, Options{MaxDim: 1024})
+	_, err = Optimize(context.Background(), under, Options{MaxDim: 1024})
 	require.NoError(t, err, "7071x7071 (49.99 MP) must be accepted")
 }
 
@@ -320,13 +321,13 @@ func encodeJPEG(t *testing.T, img image.Image, q int) []byte {
 }
 
 func TestAdmitBytes_EmptyAndCap(t *testing.T) {
-	_, err := AdmitBytes(nil, 10)
+	_, err := AdmitBytes(context.Background(), nil, 10)
 	require.ErrorIs(t, err, ErrEmpty)
 	status, code, _ := AdmitHTTP(err)
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Equal(t, "empty_file", code)
 
-	_, err = AdmitBytes([]byte("x"), 0)
+	_, err = AdmitBytes(context.Background(), []byte("x"), 0)
 	require.ErrorIs(t, err, ErrTooManyBytes)
 	status, code, _ = AdmitHTTP(err)
 	assert.Equal(t, http.StatusRequestEntityTooLarge, status)

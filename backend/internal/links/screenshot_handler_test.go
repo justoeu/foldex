@@ -31,6 +31,7 @@ import (
 	"foldex/internal/ports"
 	"foldex/internal/testsupport"
 
+	"foldex/internal/imageopt"
 	"foldex/internal/pkg/authctx/authctxtest"
 	"foldex/internal/pkg/domainerr"
 	"foldex/internal/pkg/netpolicy"
@@ -1581,4 +1582,82 @@ func TestProxyFile_MissingNoteMediaIsNotHealed(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.Empty(t, repo.invalidated)
 	assert.Empty(t, enq.ids)
+}
+
+// holdImageBudget fills the process-wide decode budget for one test, the
+// state twenty simultaneous large uploads put the server in.
+func holdImageBudget(t *testing.T) {
+	t.Helper()
+	release, err := imageopt.HoldBudgetForTest(context.Background(), imageopt.BudgetBytes())
+	require.NoError(t, err)
+	t.Cleanup(release)
+}
+
+func assertImageBusy(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	assert.Equal(t, strconv.Itoa(imageopt.RetryAfterSeconds), w.Header().Get("Retry-After"))
+	var body map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
+	errBlock, _ := body["error"].(map[string]any)
+	assert.Equal(t, "image_busy", errBlock["code"])
+}
+
+func TestUploadImage_FullDecodeBudgetIs503WithRetryAfter(t *testing.T) {
+	up := newFakeUploader()
+	repo := newFakeRepo()
+	repo.links[1] = Link{ID: 1}
+	r, _, _ := buildRouter(t, &fakeScreenshotter{}, up, repo)
+	holdImageBudget(t)
+
+	req, ct := buildMultipart(t, 1, "image", "photo.png", "image/png", realPNG(t, 300, 200))
+	req.Header.Set("Content-Type", ct)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assertImageBusy(t, w)
+	assert.Empty(t, up.uploaded, "a request turned away for load must store nothing")
+	assert.Empty(t, repo.updatedURL)
+}
+
+func TestCaptureAndStore_FullDecodeBudgetIs503WithRetryAfter(t *testing.T) {
+	sc := &fakeScreenshotter{png: realPNG(t, 300, 200)}
+	up := newFakeUploader()
+	repo := newFakeRepo()
+	repo.links[1] = Link{ID: 1, URL: "https://example.com"}
+	r, fakeUp, _ := buildRouter(t, sc, up, repo)
+	holdImageBudget(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/links/1/screenshot", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assertImageBusy(t, w)
+	assert.Empty(t, fakeUp.uploaded)
+	assert.Empty(t, repo.updatedURL)
+}
+
+// TestUploadImage_16BitAreaCapImageIsRefused drives the memory-amplification
+// upload through the real route: 1.3 MiB on the wire, inside the 5 MiB body
+// cap and the 50 MP area cap, ~400 MB once decoded. It must be a 400 decided
+// from the header, not a decode.
+func TestUploadImage_16BitAreaCapImageIsRefused(t *testing.T) {
+	up := newFakeUploader()
+	repo := newFakeRepo()
+	repo.links[1] = Link{ID: 1}
+	r, _, _ := buildRouter(t, &fakeScreenshotter{}, up, repo)
+
+	data := testsupport.StreamPNG(t, 7071, 7071, testsupport.PNGRGB, 16, false)
+	req, ct := buildMultipart(t, 1, "image", "huge.png", "image/png", data)
+	req.Header.Set("Content-Type", ct)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Empty(t, w.Header().Get("Retry-After"), "too large is the image's fault; retrying cannot help")
+	var body map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
+	errBlock, _ := body["error"].(map[string]any)
+	assert.Equal(t, "invalid_image", errBlock["code"])
+	assert.Empty(t, up.uploaded)
 }

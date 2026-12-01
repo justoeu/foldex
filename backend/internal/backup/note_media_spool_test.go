@@ -11,9 +11,12 @@ import (
 	"net/http"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"foldex/internal/imageopt"
 )
 
 type noteMediaPutBucket struct {
@@ -202,4 +205,52 @@ func TestNoteMediaSpoolPerFileCapIndependentOfAggregate(t *testing.T) {
 	_, err := spool.write(make([]byte, maxRestoredNoteMediaBytes+1), "image/jpeg")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "exceeds restore limits")
+}
+
+// TestPrepareNoteMediaRestore_WaitsOutABusyDecodeBudget: uploads running
+// during a restore fill the decode budget, which says nothing about the
+// archive. The restore must wait for room, not report a valid backup as
+// "invalid note media".
+func TestPrepareNoteMediaRestore_WaitsOutABusyDecodeBudget(t *testing.T) {
+	const oldKey = "notes/5b0f5c3e-9d0e-4c43-9d0a-3c1b7e0b2f11.png"
+	var source bytes.Buffer
+	require.NoError(t, png.Encode(&source, image.NewRGBA(image.Rect(0, 0, 4, 4))))
+	archive := zipReaderWithEntries(t, struct {
+		name string
+		body []byte
+	}{name: "files/" + oldKey, body: source.Bytes()})
+	snapshot := &Snapshot{Notes: []NoteRow{{BodyHTML: `<img src="/api/files/` + oldKey + `">`}}}
+
+	release, err := imageopt.HoldBudgetForTest(context.Background(), imageopt.BudgetBytes())
+	require.NoError(t, err)
+	// Longer than one bounded wait inside Optimize, so the first attempt
+	// really does come back busy and the retry is what succeeds.
+	timer := time.AfterFunc(time.Duration(imageopt.RetryAfterSeconds)*time.Second+300*time.Millisecond, release)
+	defer timer.Stop()
+	defer release()
+
+	prepared, err := prepareNoteMediaRestore(context.Background(), snapshot, archive)
+	require.NoError(t, err)
+	defer prepared.cleanup()
+	assert.NotEmpty(t, prepared.mapping[oldKey])
+}
+
+func TestPrepareNoteMediaRestore_BusyBudgetEndsWithTheContext(t *testing.T) {
+	const oldKey = "notes/0c7a7f3a-1e44-4a49-8f53-2a6f5e5f4d21.png"
+	var source bytes.Buffer
+	require.NoError(t, png.Encode(&source, image.NewRGBA(image.Rect(0, 0, 4, 4))))
+	archive := zipReaderWithEntries(t, struct {
+		name string
+		body []byte
+	}{name: "files/" + oldKey, body: source.Bytes()})
+	snapshot := &Snapshot{Notes: []NoteRow{{BodyHTML: `<img src="/api/files/` + oldKey + `">`}}}
+
+	release, err := imageopt.HoldBudgetForTest(context.Background(), imageopt.BudgetBytes())
+	require.NoError(t, err)
+	defer release()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, err = prepareNoteMediaRestore(ctx, snapshot, archive)
+	require.ErrorIs(t, err, context.DeadlineExceeded, "a cancelled restore reports cancellation, not an invalid archive")
 }

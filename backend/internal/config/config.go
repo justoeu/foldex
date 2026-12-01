@@ -85,6 +85,11 @@ type Config struct {
 	PreviewTimeoutSec  int
 	CORSOrigins        []string
 
+	// ImageDecodeBudgetMB is the process-wide memory ceiling for image
+	// decodes in flight (internal/imageopt budget). Unset or ≤ 0 means the
+	// 256 MiB default; imageopt.SetBudget floors it at 64 MiB.
+	ImageDecodeBudgetMB int
+
 	// MetricsToken protects GET /metrics (Prometheus scrape). Empty disables
 	// the endpoint (503) — metrics expose route shapes, traffic volume and
 	// pool sizing, which is reconnaissance material on a multi-tenant
@@ -221,6 +226,10 @@ type Config struct {
 	FolderUnlockAutoGenerate bool
 }
 
+// defaultImageDecodeBudgetMB mirrors imageopt.DefaultBudgetBytes (in MiB);
+// config does not import imageopt so it stays free of the image decoders.
+const defaultImageDecodeBudgetMB = 256
+
 func Load() (Config, error) {
 	cfg := Config{
 		Port:               envOr("BACKEND_PORT", "9089"),
@@ -283,6 +292,10 @@ func Load() (Config, error) {
 	}
 	if cfg.PreviewConcurrency < 1 {
 		cfg.PreviewConcurrency = 1
+	}
+	cfg.ImageDecodeBudgetMB = envInt("IMAGE_DECODE_BUDGET_MB", defaultImageDecodeBudgetMB)
+	if cfg.ImageDecodeBudgetMB <= 0 {
+		cfg.ImageDecodeBudgetMB = defaultImageDecodeBudgetMB
 	}
 	if cfg.ChangeCheckConcurrency < 1 {
 		cfg.ChangeCheckConcurrency = 2

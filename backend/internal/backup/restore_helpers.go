@@ -3,6 +3,7 @@ package backup
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -180,7 +181,15 @@ func optimizeRestoredNoteMedia(ctx context.Context, entry *zip.File) (imageopt.R
 	if len(data) > maxRestoredNoteMediaBytes {
 		return imageopt.Result{}, fmt.Errorf("note media exceeds restore limit")
 	}
-	optimized, err := imageopt.OptimizeForStore(data)
+	// A restore is a batch the owner is already waiting on, and a busy decode
+	// budget says nothing about the archive — so ErrBusy is waited out here
+	// rather than surfaced, or a valid backup would be reported invalid just
+	// because uploads were running. Each attempt already waits a bounded
+	// interval inside Optimize, so this is not a spin; ctx ends it.
+	optimized, err := imageopt.OptimizeForStore(ctx, data)
+	for errors.Is(err, imageopt.ErrBusy) && ctx.Err() == nil {
+		optimized, err = imageopt.OptimizeForStore(ctx, data)
+	}
 	if err != nil {
 		return imageopt.Result{}, err
 	}

@@ -12,12 +12,14 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"foldex/internal/imageopt"
 	"foldex/internal/pkg/authctx"
 	"foldex/internal/testsupport"
 )
@@ -222,4 +224,25 @@ func realPNG(t *testing.T, w, h int) []byte {
 	var buf bytes.Buffer
 	require.NoError(t, png.Encode(&buf, img))
 	return buf.Bytes()
+}
+
+func TestNoteImageUpload_FullDecodeBudgetIs503WithRetryAfter(t *testing.T) {
+	up := newFakeUploader()
+	leases := newFakeMediaLeases()
+	h := NewImageHandler(up, leases, discardLogger())
+	release, err := imageopt.HoldBudgetForTest(context.Background(), imageopt.BudgetBytes())
+	require.NoError(t, err)
+	defer release()
+
+	rr := httptest.NewRecorder()
+	h.Upload(rr, multipartImageRequest(t, "image", "photo.png", realPNG(t, 200, 150)))
+
+	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
+	assert.Equal(t, strconv.Itoa(imageopt.RetryAfterSeconds), rr.Header().Get("Retry-After"))
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	errBlock, _ := body["error"].(map[string]any)
+	assert.Equal(t, "image_busy", errBlock["code"])
+	assert.Empty(t, up.uploaded)
+	assert.Empty(t, leases.owned, "a request turned away for load must not register a lease")
 }

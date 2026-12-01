@@ -177,10 +177,11 @@ func (h *ScreenshotHandler) captureOptimized(w http.ResponseWriter, r *http.Requ
 		httperr.Write(w, httperr.New(http.StatusInternalServerError, "screenshot_failed", "failed to capture screenshot"))
 		return nil, imageopt.Result{}, false
 	}
-	opt, err := imageopt.OptimizeForStore(png)
+	opt, err := imageopt.OptimizeForStore(r.Context(), png)
 	if err != nil {
 		h.logger.Warn("screenshot rejected: optimize failed", "id", id, "err", err)
 		status, code, msg := imageopt.RejectHTTP(err)
+		imageopt.SetRetryAfter(w, err)
 		httperr.Write(w, httperr.New(status, code, msg))
 		return nil, imageopt.Result{}, false
 	}

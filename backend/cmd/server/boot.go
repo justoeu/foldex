@@ -17,6 +17,7 @@ import (
 	"foldex/internal/db"
 	"foldex/internal/depstatus"
 	"foldex/internal/folders"
+	"foldex/internal/imageopt"
 	"foldex/internal/links"
 	"foldex/internal/mailer"
 	"foldex/internal/mailoutbox"
@@ -85,6 +86,8 @@ type runtime struct {
 
 func boot(ctx context.Context, logger *slog.Logger, cfg config.Config) (*runtime, error) {
 	h := &handles{ctx: ctx, logger: logger, cfg: cfg}
+	imageopt.SetBudget(int64(cfg.ImageDecodeBudgetMB) << 20)
+	logger.Info("image decode budget", "mib", imageopt.BudgetBytes()>>20)
 	h.traceShutdown = loadTracing(h)
 	var err error
 	if h.pool, err = loadPool(h); err != nil {
