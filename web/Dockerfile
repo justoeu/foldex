@@ -39,16 +39,28 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY entrypoint-certs.sh /docker-entrypoint.d/40-foldex-certs.sh
 RUN chmod +x /docker-entrypoint.d/40-foldex-certs.sh
 
+# Client-IP resolution (WEB_TRUSTED_PROXY_CIDRS / WEB_CLOUDFLARE_CLIENT_IP).
+# Runs before the cert script so a bad value fails before any work is done, and
+# runs ONCE HERE with no environment: nginx.main.conf includes the file it
+# writes, so the image must carry the default even if the entrypoint chain is
+# bypassed — and generating it rather than committing a copy means the baked
+# default can never drift from what the script writes for "unset".
+COPY entrypoint-client-ip.sh /docker-entrypoint.d/35-foldex-client-ip.sh
+RUN chmod +x /docker-entrypoint.d/35-foldex-client-ip.sh && \
+    env -u WEB_TRUSTED_PROXY_CIDRS -u WEB_CLOUDFLARE_CLIENT_IP \
+      /docker-entrypoint.d/35-foldex-client-ip.sh
+
 # Run as the non-root `nginx` user (UID 101, shipped by the base image).
 # nginx listens on 8080/8443 inside the container (see nginx.conf) so no
 # privileged ports are needed — docker-compose maps the host ports to the
 # unprivileged in-container ports, keeping the operator-facing URLs
 # (https://host:9444) unchanged. Pre-create and chown the dirs the
 # entrypoint + worker need to write to: /etc/nginx/certs (entrypoint cert
-# bootstrap) and /var/cache/nginx (proxy temp dirs). The PID lives in
+# bootstrap), /etc/nginx/foldex (client-IP conf, rewritten at every start)
+# and /var/cache/nginx (proxy temp dirs). The PID lives in
 # /tmp (nginx.main.conf override) which is already world-writable.
 RUN mkdir -p /etc/nginx/certs /var/cache/nginx && \
-    chown -R nginx:nginx /etc/nginx/certs /var/cache/nginx /etc/nginx/conf.d
+    chown -R nginx:nginx /etc/nginx/certs /var/cache/nginx /etc/nginx/conf.d /etc/nginx/foldex
 USER nginx
 
 EXPOSE 8080 8443

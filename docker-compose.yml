@@ -449,6 +449,15 @@ services:
       # the redirect dead-ends. Operators serving on 443 with a real domain set
       # this to the bare hostname and get the standard port back.
       WEB_PUBLIC_HOST: ${WEB_PUBLIC_HOST:-localhost:${WEB_HTTPS_PORT:-9444}}
+      # Who nginx calls the client — the key of its rate-limit zones and the
+      # X-Forwarded-For the backend gets. Empty (the default) = the TCP peer,
+      # which is right only when browsers connect to this container directly.
+      # Behind another proxy set the networks it lives in; behind Cloudflare
+      # with a proxy that reports the edge (Traefik by default), also set
+      # WEB_CLOUDFLARE_CLIENT_IP=true. An invalid value refuses to start.
+      # See .env.example.
+      WEB_TRUSTED_PROXY_CIDRS: ${WEB_TRUSTED_PROXY_CIDRS:-}
+      WEB_CLOUDFLARE_CLIENT_IP: ${WEB_CLOUDFLARE_CLIENT_IP:-false}
     ports:
       # `WEB_BIND_HOST` is loopback-only by default. Set it to `0.0.0.0` in
       # .env when you want to reach the SPA from a phone on the same wifi.
