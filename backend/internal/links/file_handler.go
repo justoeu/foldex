@@ -299,8 +299,9 @@ func (h *FileHandler) UploadImage(w http.ResponseWriter, r *http.Request) {
 
 	// 5 MiB is a generous ceiling for a single bookmark thumbnail — a 5 MB
 	// JPEG already covers any phone-camera shot once downscaled to 1024 px.
-	// imageopt.Optimize additionally caps decoded pixel area to 50 MP, so
-	// a payload-size-vs-decoded-size mismatch (decode bomb) is bounded.
+	// imageopt.Optimize additionally caps decoded pixel area to 50 MP and the
+	// estimated decode memory to the process-wide budget, so a
+	// payload-size-vs-decoded-size mismatch (decode bomb) is bounded.
 	const maxSize = 5 << 20
 	// Cap the whole request body — ParseMultipartForm's `maxMemory` only
 	// controls when parts spill to a temp file, not the total upload size.
@@ -328,10 +329,11 @@ func (h *FileHandler) UploadImage(w http.ResponseWriter, r *http.Request) {
 		httperr.Write(w, httperr.New(http.StatusInternalServerError, "read_failed", "failed to read uploaded file"))
 		return
 	}
-	opt, err := imageopt.AdmitBytes(data, maxSize)
+	opt, err := imageopt.AdmitBytes(r.Context(), data, maxSize)
 	if err != nil {
 		h.logger.Warn("image upload: rejected", "id", id, "err", err)
 		status, code, msg := imageopt.AdmitHTTP(err)
+		imageopt.SetRetryAfter(w, err)
 		httperr.Write(w, httperr.New(status, code, msg))
 		return
 	}

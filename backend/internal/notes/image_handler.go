@@ -88,10 +88,11 @@ func (h *ImageHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		httperr.Write(w, httperr.New(http.StatusBadRequest, "missing_image", "field 'image' is required"))
 		return
 	}
-	opt, err := imageopt.AdmitBytes(data, maxImageSize)
+	opt, err := imageopt.AdmitBytes(r.Context(), data, maxImageSize)
 	if err != nil {
 		h.logger.Warn("note image upload: rejected", "err", err)
 		status, code, msg := imageopt.AdmitHTTP(err)
+		imageopt.SetRetryAfter(w, err)
 		httperr.Write(w, httperr.New(status, code, msg))
 		return
 	}

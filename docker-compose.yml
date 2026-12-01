@@ -88,6 +88,7 @@ services:
       # surface loopback-only.
       BACKEND_BIND: ${BACKEND_BIND:-0.0.0.0}
       PREVIEW_WORKER_CONCURRENCY: ${PREVIEW_WORKER_CONCURRENCY:-4}
+      IMAGE_DECODE_BUDGET_MB: ${IMAGE_DECODE_BUDGET_MB:-256}
       PREVIEW_FETCH_TIMEOUT_SEC: ${PREVIEW_FETCH_TIMEOUT_SEC:-5}
       PREVIEW_STRICT_SSRF: ${PREVIEW_STRICT_SSRF:-1}
       # Multi-user auth (ADR-30). ON by default since 1.13.0 — the first visit

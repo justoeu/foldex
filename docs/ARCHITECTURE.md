@@ -65,7 +65,7 @@ credenciais mesmo se alguém fizer push de uma tag antiga.
 | Migrations   | `golang-migrate` (`000NNN_*.up/down.sql`)                            | Reversível por padrão; mesma convenção compartilhada. |
 | Workers      | Goroutine pools in-process (preview, changecheck) + buffered channels | Zero dependência operacional (sem Redis/queue). |
 | Web Push     | `github.com/SherClockHolmes/webpush-go v1.4.0` + VAPID auto-gen      | RFC 8030. VAPID key persistida em `/data/vapid.json` (volume `foldex-data`), 0o600. |
-| Imagem       | `golang.org/x/image` + stdlib decoders (pure Go, sem CGO)            | Re-encode JPEG q82 + downscale Catmull-Rom + decode-bomb guard 50 MP (`internal/imageopt`). |
+| Imagem       | `golang.org/x/image` + stdlib decoders (pure Go, sem CGO)            | Re-encode JPEG q82 + downscale Catmull-Rom + decode-bomb guard 50 MP + orçamento de memória de decode (`internal/imageopt`). |
 | Headless     | `github.com/go-rod/rod v0.116` (Chromium)                            | Screenshot fallback quando o site não tem `og:image`. BrowserContext isolado + proxy de egress estrito por captura. |
 | Testes Go    | `testify` (unit) + `testcontainers-go v0.44` (integration, build tag)| Suite real contra Postgres efêmero; gate ≥85% (ver `CLAUDE.md`). |
 | SPA          | **Vite 8 + React 19.2 + TypeScript 7 + MUI 9**                        | MUI só pra `createTheme`/`ThemeProvider`; visual vive em `web/src/styles/foldex.css` (CSS handoff). Bundle ~80 kB. |
@@ -365,7 +365,7 @@ LIMIT $3 OFFSET $4;
 |        | POST   | `/api/links/{id}/refresh-preview`     | Re-enqueue meta fetch                              |
 |        | POST   | `/api/links/{id}/seen-change`         | Marca o badge "atualizado" como lido (bump `change_seen_at = now()`). 404 quando `last_change_detected_at IS NULL` — bloqueia bump out-of-band antes de qualquer detecção. |
 |        | POST   | `/api/links/{id}/screenshot`          | Captura sob demanda via Chromium headless. SSRF gate obrigatório (`links.URLPolicy`, default `preview.IsPublicURL`); rejeita scheme não-http(s) com 400 `invalid_scheme` e privado/IMDS com 400 `private_target`. Policy nil = 500 `policy_unconfigured`. |
-|        | POST   | `/api/links/{id}/image`               | Upload manual de imagem (multipart `file`). Cap de body 5 MiB; aceita `{png, jpeg, gif, webp}` (SVG cai fora). Pipeline `imageopt` re-encoda em JPEG q82, downscale ≤1024 px, decode-bomb guard 50 MP. Curto-circuita o worker. |
+|        | POST   | `/api/links/{id}/image`               | Upload manual de imagem (multipart `file`). Cap de body 5 MiB; aceita `{png, jpeg, gif, webp}` (SVG cai fora). Pipeline `imageopt` re-encoda em JPEG q82, downscale ≤1024 px, decode-bomb guard 50 MP + orçamento de memória (503 `image_busy` + `Retry-After` quando cheio). Curto-circuita o worker. |
 |        | DELETE | `/api/links/{id}/image`               | Remove `og_image_url` + DELETE no objeto RustFS + zera `preview_status`. |
 | Files  | GET    | `/api/files/notes/{uuid}.{ext}`       | Leitura pública exigida por `/n/{slug}`, montada fora da sessão. Aceita só UUID canônico + extensão raster suportada; traversal, chave malformada e prefixo de link retornam 404. |
 |        | GET    | `/api/files/*`                        | Proxy autenticado pro RustFS. Key precisa cair em `screenshots/`/`images/` e provar ownership do link (rejeita `..` e prefixo arbitrário). `DetectContentType` no objeto servido + `X-Content-Type-Options: nosniff`. |
@@ -480,7 +480,7 @@ Notificação background quando o changecheck detecta change. RFC 8030 + VAPID v
 
 ## Pipeline de imagens (`internal/imageopt`)
 
-Todo byte que entra no RustFS via upload do usuário ou via screenshot fallback passa por `imageopt.Optimize(data, Options{MaxDim: 1024, Quality: 82})` antes do `Upload`. Implementação 100% Go (`image/png|jpeg|gif` da stdlib + `golang.org/x/image/draw` pra resize Catmull-Rom + `golang.org/x/image/webp` só pra decode); sem CGO, sem libwebp no Dockerfile.
+Todo byte que entra no RustFS via upload do usuário ou via screenshot fallback passa por `imageopt.OptimizeForStore(ctx, data)` (= `Optimize(ctx, data, Options{MaxDim: 1024, Quality: 82})`) antes do `Upload`. Implementação 100% Go (`image/png|jpeg|gif` da stdlib + `golang.org/x/image/draw` pra resize Catmull-Rom + `golang.org/x/image/webp` só pra decode); sem CGO, sem libwebp no Dockerfile.
 
 **Algoritmo:**
 
@@ -493,7 +493,7 @@ Todo byte que entra no RustFS via upload do usuário ou via screenshot fallback 
 
 **Pontos de chamada:**
 
-- `internal/links/screenshot_handler.go:UploadImage` — uploads manuais (`POST /api/links/{id}/image`). Cap de body = 5 MiB (`MaxBytesReader`), pixel cap = 50 MP via `imageopt.DecodeConfig`; grava chave operation-owned e faz swap atômico que devolve a URL superseded exata. Assim upload manual continua vencendo o worker e cleanup concorrente remove apenas bytes que já deixou de publicar.
+- `internal/links/screenshot_handler.go:UploadImage` — uploads manuais (`POST /api/links/{id}/image`). Cap de body = 5 MiB (`MaxBytesReader`), pixel cap = 50 MP + orçamento de memória de decode via `imageopt.DecodeConfig`; grava chave operation-owned e faz swap atômico que devolve a URL superseded exata. Assim upload manual continua vencendo o worker e cleanup concorrente remove apenas bytes que já deixou de publicar.
 - `internal/links/screenshot_handler.go:CaptureAndStore` — screenshot sob demanda (`POST /api/links/{id}/screenshot`). **Gate SSRF obrigatório**: chama `links.URLPolicy` (passada por `main.go` como `preview.IsPublicURL`) antes de invocar o Chromium — rejeita scheme não-http(s) com 400 `invalid_scheme` e qualquer target special-purpose com 400 `private_target`. Policy nil = fail-closed (deny). O proxy estrito dentro de `internal/screenshot` repete a decisão em cada redirect/subresource/CONNECT e valida o peer pós-dial; o gate do handler continua necessário para rejeição barata e erro 400 estável. Sem essas camadas o endpoint vira read-anywhere (`file:///etc/passwd` → screenshot → `/api/files/`).
 - `internal/preview/worker.go:maybeScreenshot` — screenshot fallback do worker (mesma `IsPublicURL`).
 
@@ -502,6 +502,8 @@ Após publicar a URL nova, cada fluxo remove a imagem local anteriormente refere
 ### imageopt — decode-bomb guard
 
 `imageopt.Optimize` chama `image.DecodeConfig` antes de `image.Decode` e rejeita com `ErrTooLarge` qualquer payload cujas dimensões declaradas excedam `maxPixels = 50_000_000` (50 MP). Sem isso, um PNG de ~30 KB declarando 60000×60000 alocaria ~14 GB de RGBA em `image.NewRGBA` e travaria o backend. O cap é generoso para qualquer foto de celular (top consumer é ~108 MP, mas esses comprimem para >5 MB e o upload pré-cap de 5 MiB já corta antes). `OptimizeForStore` é a entrada única de notes, upload de link, screenshot e o worker de preview: qualquer erro (decode bomb incluído) recusa o payload — nunca grava os bytes originais.
+
+**Orçamento de memória (INV-076).** Pixels não são bytes: um PNG 16-bit de 7071×7071 passa no cap de 50 MP com 1,3 MiB e decodificava para 400 MB de RGBA64 + 221 MiB do buffer do Catmull-Rom (608 MiB alocados, medidos). Por isso, do mesmo header, `estimateBytes` estima por formato e modelo de cor (16-bit 8 B/px, RGBA/NRGBA 4, Gray16 2, Gray/Paletted 1, YCbCr 3, JPEG progressivo +4 B/px por componente, Adam7 ×2) mais os buffers do pipeline, e cobra isso de um semáforo ponderado do processo (`IMAGE_DECODE_BUDGET_MB`, default 256, piso 64). Estimativa maior que o orçamento inteiro → `ErrTooLarge` (400) na hora; orçamento cheio → espera limitada de 2 s com o contexto da request e depois `ErrBusy` (503 `image_busy` + `Retry-After: 2`). Downscale grande faz box filter por fator inteiro antes do Catmull-Rom (`prescaleFactor`), porque o `Kernel.Scale` do `x/image/draw` aloca 32 B por coluna de destino × linha de ORIGEM. Resultado: imagens 8-bit mantêm os 50 MP; 16-bit RGB vai até 5200×5200 (27 MP) no default. O modelo de cor do header nem sempre é o que decodifica: PNG cinza/truecolor com `tRNS` (o `DecodeConfig` para no IHDR) vira NRGBA/NRGBA64, e um `VP8X` de WebP reporta YCbCr mas pode trazer `VP8L` — a estimativa percorre a lista de chunks em memória e cobra o que o decoder vai alcançar. O orçamento limita também o heap: reservas liberadas e ainda não coletadas ficam no livro, e só a ADMISSÃO cujo espaço elas tomariam força um GC (antes era um GC a cada liberação ≥ 1/8, que com 123 MiB de heap vivo custava 37 s de CPU de GC em 200 screenshots sequenciais; agora 2 s). No worker de preview, `ErrBusy` no fallback de screenshot deixa a linha `pending` para a varredura de recuperação em vez de liberá-la.
 
 ## Portas, hostnames e deploy local
 
@@ -526,6 +528,7 @@ WEB_PORT=9088
 VITE_API_BASE=http://localhost:9089
 PREVIEW_WORKER_CONCURRENCY=4
 PREVIEW_FETCH_TIMEOUT_SEC=5
+IMAGE_DECODE_BUDGET_MB=256  # memória total para decodes de imagem em voo; piso 64 (INV-076)
 PREVIEW_STRICT_SSRF=1       # padrão estrito; 0 permite intranet explicitamente
 CORS_ORIGINS=*
 BACKEND_BIND=127.0.0.1      # bind do backend; non-loopback + AUTH_ENABLED=0 recusa boot

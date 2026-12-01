@@ -589,3 +589,21 @@ func TestInsecureDBPasswordWarning(t *testing.T) {
 	assert.Empty(t, c.InsecureDBPasswordWarning(),
 		"an unparseable DSN has its own failure path; the warning must not guess")
 }
+
+func TestLoad_ImageDecodeBudget(t *testing.T) {
+	t.Setenv("DB_URL", "postgres://x@y/z")
+	t.Setenv("IMAGE_DECODE_BUDGET_MB", "")
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, 256, cfg.ImageDecodeBudgetMB, "unset means the default")
+
+	t.Setenv("IMAGE_DECODE_BUDGET_MB", "384")
+	cfg, err = Load()
+	require.NoError(t, err)
+	assert.Equal(t, 384, cfg.ImageDecodeBudgetMB)
+
+	t.Setenv("IMAGE_DECODE_BUDGET_MB", "0")
+	cfg, err = Load()
+	require.NoError(t, err)
+	assert.Equal(t, 256, cfg.ImageDecodeBudgetMB, "zero would admit nothing; it means the default")
+}
