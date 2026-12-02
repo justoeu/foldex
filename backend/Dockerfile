@@ -88,7 +88,20 @@ EXPOSE 9089
 # adds a world-readable file, widen the dir then.
 # User creation and /data ownership stay in one RUN so the image does not
 # keep an intermediate layer that still has the directory as root.
-RUN addgroup -S foldex && adduser -S foldex -G foldex \
+#
+# UID/GID are pinned. The foldex-data volume outlives the image, and its files
+# keep the numeric owner. With `adduser -S` alone the IDs came from whatever
+# system accounts the base packages had created first: in 3.4.8 `apk upgrade`
+# brought a busybox that creates klogd (100:101), foldex moved from 100:101 to
+# 101:102, and the production backend crash-looped on "permission denied" for
+# /data/folder_unlock.key until the volume was re-owned. 101:102 is what
+# production holds now. Changing it requires a chown of the volume in the same
+# deploy.
+ARG FOLDEX_UID=101
+ARG FOLDEX_GID=102
+RUN addgroup -S -g "${FOLDEX_GID}" foldex \
+ && adduser -S -u "${FOLDEX_UID}" -G foldex foldex \
+ && test "$(id -u foldex):$(id -g foldex)" = "${FOLDEX_UID}:${FOLDEX_GID}" \
  && mkdir -p /data && chown foldex:foldex /data && chmod 0700 /data
 USER foldex:foldex
 ENTRYPOINT ["/foldex"]
