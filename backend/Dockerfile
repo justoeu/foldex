@@ -21,7 +21,7 @@ RUN GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /out/foldex-backup-agent ./c
 
 # One-shot init image: create app IAM user + bucket-scoped policy on RustFS.
 # Used by docker-compose.services.yml `rustfs-init` (target: rustfs-bootstrap).
-FROM alpine:3.24 AS rustfs-bootstrap
+FROM alpine:3.25 AS rustfs-bootstrap
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates \
     && addgroup -S bootstrap && adduser -S -G bootstrap -H bootstrap
 COPY --from=build /out/rustfs-bootstrap /rustfs-bootstrap
@@ -51,7 +51,7 @@ ENTRYPOINT ["/foldex-backup-agent"]
 
 # Use alpine as the final image so we can install chromium for go-rod.
 # distroless/static does not include the necessary system libs.
-FROM alpine:3.24
+FROM alpine:3.25
 # `apk upgrade` before `apk add` closes HIGH/CRITICAL CVEs that ship with the
 # base alpine packages (musl, libssl, etc.) between alpine minor releases.
 # Same pattern as web/Dockerfile.
