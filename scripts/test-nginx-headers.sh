@@ -126,11 +126,24 @@ check_headers() {
     grep -q "^$h:" <<<"$headers" || { note "$path is missing $h"; continue; }
     grep -q "^$h:.*$exp" <<<"$headers" || note "$path has $h but not '$exp' — present and useless"
   done
+  # Reuse the complete response. Piping into grep -q can give the writer
+  # SIGPIPE after a match and turn a valid header into a failure under pipefail.
+  case "$path" in
+    /|/index.html|/sw.js|/registerSW.js)
+      grep -Eq '^cache-control: no-cache, no-store, must-revalidate[[:space:]]*$' <<<"$headers" \
+        || note "$path must carry the full no-store Cache-Control"
+      ;;
+    /assets/app.js)
+      if grep -q '^cache-control:' <<<"$headers"; then
+        note "$path should keep default caching, not a Cache-Control"
+      fi
+      ;;
+  esac
   # The one CSP property CLAUDE.md §4 states outright.
   if grep -q "^content-security-policy:" <<<"$headers"; then
     grep -qE "^content-security-policy:.*script-src 'self'[;,]" <<<"$headers" \
       || note "$path: script-src is not exactly 'self'"
-    if grep -oE "script-src[^;]*" <<<"$headers" | grep -q "unsafe-"; then
+    if grep -Eq 'script-src[^;]*unsafe-' <<<"$headers"; then
       note "$path: script-src allows unsafe- — style-src is the ONLY place that may"
     fi
   fi
@@ -147,20 +160,6 @@ done
 # Assert the 502 really happened, or the loop above proved nothing about errors.
 code=$(curl -sk -o /dev/null -w '%{http_code}' "$BASE/api/anything" 2>/dev/null || echo 000)
 [[ $code == 502 ]] || note "/api/anything answered $code, expected 502 — the non-2xx coverage above is vacuous"
-
-# The map's own job. Exact value, not a substring: `no-store` alone would pass a
-# looser check while the documented three-token value quietly shrank.
-for p in / /index.html /sw.js /registerSW.js; do
-  curl -sk -D - -o /dev/null "$BASE$p" 2>/dev/null | tr 'A-Z' 'a-z' \
-    | grep -q '^cache-control: no-cache, no-store, must-revalidate' \
-    || note "$p must carry the full no-store Cache-Control"
-done
-# A revisioned asset must NOT be pinned — the empty map value is what leaves
-# default caching alone.
-if curl -sk -D - -o /dev/null "$BASE/assets/app.js" 2>/dev/null | tr 'A-Z' 'a-z' \
-   | grep -q '^cache-control:'; then
-  note "/assets/app.js should keep default caching, not a Cache-Control"
-fi
 
 # The :8080 redirect must target the BAKED host, never the request's. The
 # config's own comment forbids the request-derived host variables (host-header
