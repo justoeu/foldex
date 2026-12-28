@@ -1,7 +1,6 @@
+import type { Translate } from '../../i18n/translate'
 import { apiErrorCode as errCode } from '../../lib/apiError'
 import { passwordFloor } from '../../hooks/useInstancePolicy'
-
-type Translate = (key: string, opts?: Record<string, unknown>) => string
 
 /**
  * Maps a server error code to copy, for every credential action on the account

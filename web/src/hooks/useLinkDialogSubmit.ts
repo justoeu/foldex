@@ -1,3 +1,4 @@
+import type { Translate } from '../i18n/translate'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
@@ -119,7 +120,7 @@ function invalidateImageQueries(queryClient: ReturnType<typeof useQueryClient>):
 
 function saveErrorMessage(
   error: unknown,
-  t: (key: string, options?: Record<string, unknown>) => string,
+  t: Translate,
 ): string {
   const code = apiErrorCode(error)
   const tagErrorKey = tagNameTakenErrorKey(error, 'link')

@@ -24,9 +24,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# Digest-pinned like every CI image (CLAUDE.md §4). The same image is the
-# client: it ships curl, so no second image enters the supply chain.
-IMAGE=nginx:1.31-alpine@sha256:db35bfc6b2951e7f8a72db5db120288c127ffaeeb4a6d4b95a26fead017d5913
+# Exercise the same nginx package and realip module as the shipped proxy.
+IMAGE=$(docker build -q --target proxy "$ROOT/web")
 P=foldex-nginx-client-ip-$$
 NET=$P-net
 
@@ -81,8 +80,6 @@ server {
   }
 }
 NGINX
-cp "$ROOT/web/entrypoint-client-ip.sh" "$TMP/35-foldex-client-ip.sh"
-chmod 755 "$TMP/35-foldex-client-ip.sh"
 chmod -R a+rX "$TMP"
 
 docker network create "$NET" >/dev/null
@@ -99,7 +96,7 @@ STRANGER_IP=$(ip_of "$P-stranger")
   echo "FAIL could not give the two clients distinct addresses ($PROXY_IP / $STRANGER_IP)"; exit 1; }
 
 # boot <name> [docker run args...] — starts nginx the way the image does: the
-# stock entrypoint runs /docker-entrypoint.d/35-foldex-client-ip.sh, which
+# proxy stage runs /docker-entrypoint.d/35-foldex-client-ip.sh, which
 # writes the file nginx.main.conf includes.
 boot() {
   local name=$1; shift
@@ -109,7 +106,6 @@ boot() {
     -v "$TMP/conf.d:/etc/nginx/conf.d:ro" \
     -v "$TMP/html:/usr/share/nginx/html:ro" \
     -v "$TMP/certs:/etc/nginx/certs:ro" \
-    -v "$TMP/35-foldex-client-ip.sh:/docker-entrypoint.d/35-foldex-client-ip.sh:ro" \
     "$IMAGE" >/dev/null
 }
 wait_ready() {
@@ -425,12 +421,8 @@ grep -q 'set_real_ip_from 2001:db8::/32;' <<<"$conf" && grep -q 'set_real_ip_fro
 # The image bakes the default file at build time. With no env, a container
 # whose /etc/nginx/foldex cannot be written must still start (the file is
 # already right); with a trusted-proxy mode it cannot apply, it must refuse.
-mkdir -p "$TMP/baked" && chmod 777 "$TMP/baked"
-docker run --rm --entrypoint /docker-entrypoint.d/35-foldex-client-ip.sh \
-  -v "$TMP/35-foldex-client-ip.sh:/docker-entrypoint.d/35-foldex-client-ip.sh:ro" \
-  -v "$TMP/baked:/etc/nginx/foldex" "$IMAGE" >/dev/null
-chmod -R a+rX "$TMP/baked" 2>/dev/null || true
-ro=(--read-only --tmpfs /tmp --tmpfs /var/cache/nginx -v "$TMP/baked:/etc/nginx/foldex:ro")
+# A tmpfs hides the image's ownership. Give only the proxy UID write access.
+ro=(--read-only --tmpfs /tmp --tmpfs /var/lib/nginx/tmp:uid=101,mode=0700)
 boot ro "${ro[@]}"
 wait_ready ro
 ok "read-only root, no env: starts on the baked default"

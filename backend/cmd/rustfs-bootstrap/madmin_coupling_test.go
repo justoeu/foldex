@@ -39,7 +39,7 @@ func TestMadminGoBootstrapCoupling(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(stack), string(ver[1]),
 		"docs/STACK.md must pair the madmin-go version with the rustfs digest")
-	require.Contains(t, string(stack), "sha256:b81d16a90ee25bd9511280127ca1471788c6e874cf0f0da759645f46b2dc1d74",
+	require.Contains(t, string(stack), "sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620",
 		"docs/STACK.md must name the rustfs digest this madmin-go pin was verified against")
 }
 

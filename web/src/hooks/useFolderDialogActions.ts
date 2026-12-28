@@ -1,3 +1,4 @@
+import type { Translate } from '../i18n/translate'
 import { useTranslation } from 'react-i18next'
 import { useCreateFolder, useDeleteFolder, useUpdateFolder } from '../api/folders'
 import type { Folder } from '../api/types'
@@ -131,7 +132,7 @@ export function useFolderDeleteController(options: DeleteOptions) {
 function deleteConfirmation(
   folder: Folder,
   cascade: boolean,
-  t: (key: string, options?: Record<string, unknown>) => string,
+  t: Translate,
 ) {
   if (!cascade) {
     return {

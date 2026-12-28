@@ -1,3 +1,4 @@
+import type { Translate } from '../i18n/translate'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -243,7 +244,7 @@ export function AdminUsersPage() {
   )
 }
 
-function messageFor(err: unknown, t: (k: string, o?: Record<string, unknown>) => string): string {
+function messageFor(err: unknown, t: Translate): string {
   switch (errCode(err)) {
     case 'last_admin':
       return t('admin.err_last_admin')

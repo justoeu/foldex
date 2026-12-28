@@ -18,7 +18,7 @@ import (
 )
 
 // Pin must stay in lockstep with docker-compose.services.yml (CLAUDE.md §1).
-const rustfsImage = "rustfs/rustfs:1.0.5@sha256:b81d16a90ee25bd9511280127ca1471788c6e874cf0f0da759645f46b2dc1d74"
+const rustfsImage = "rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620"
 
 func startRustFSInternal(t *testing.T) (endpoint, user, pass string) {
 	t.Helper()

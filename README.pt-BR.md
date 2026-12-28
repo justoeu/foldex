@@ -12,7 +12,7 @@
 
 Gerenciador de bookmarks self-hosted: **tags (M:N)**, **pastas aninháveis**, cliques via `/go/{slug}`, previews visuais, **notas** em rich-text, **detecção de mudança + Web Push** opcional e backup ZIP. Roda na sua máquina (Postgres + RustFS + Go + React). UI em **en / pt / es**.
 
-> Stack: **Go 1.26 (Chi · pgx) · PostgreSQL 18 · RustFS · Vite 8 + React 19 + TypeScript 7 + bun**. Invariantes: [`CLAUDE.md`](CLAUDE.md).
+> Stack: **Go 1.27.5 (Chi · pgx) · PostgreSQL 18.7 · RustFS 1.1.0 · Vite 8 + React 19 + TypeScript 7.1 + bun 1.5**. Invariantes: [`CLAUDE.md`](CLAUDE.md).
 
 ---
 

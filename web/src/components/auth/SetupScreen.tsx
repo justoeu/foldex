@@ -1,3 +1,4 @@
+import type { Translate } from '../../i18n/translate'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { bootstrap } from '../../api/auth'
@@ -94,7 +95,7 @@ export function SetupScreen() {
 
 function messageFor(
   err: unknown,
-  t: (k: string, o?: Record<string, unknown>) => string,
+  t: Translate,
   minLen: number,
 ): string {
   switch (apiErrorCode(err)) {

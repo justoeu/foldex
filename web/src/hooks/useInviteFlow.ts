@@ -1,3 +1,4 @@
+import type { Translate } from '../i18n/translate'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { acceptInvite, lookupInvite, type InvitePreview } from '../api/auth'
@@ -134,7 +135,7 @@ export function useInviteFlow(token: string) {
 
 function messageFor(
   err: unknown,
-  t: (k: string, o?: Record<string, unknown>) => string,
+  t: Translate,
   minLen: number,
 ): string {
   switch (apiErrorCode(err)) {

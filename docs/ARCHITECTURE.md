@@ -59,22 +59,22 @@ credenciais mesmo se alguém fizer push de uma tag antiga.
 
 | Camada       | Escolha                                                              | Por quê |
 |--------------|----------------------------------------------------------------------|---------|
-| Runtime API  | **Go 1.26** + Chi v5.5 + pgx/v5.11 + `slog`                         | Minimal router, pgxpool com tipos, log estruturado nativo. |
-| DB           | **PostgreSQL 18** + `pg_trgm`                                        | Busca por substring com índice GIN, suficiente single-user. |
-| Object store | **RustFS 1.0.5** (S3 SDK, imagem presa por digest)                | Pin por digest imutável, sem seguir tags móveis. Backup/screenshots/uploads vivem fora do Postgres; bucket único, prefixos `screenshots/`/`images/`. |
+| Runtime API  | **Go 1.27.5** + Chi v5.5 + pgx/v5.14.1 + `slog`                         | Minimal router, pgxpool com tipos, log estruturado nativo. |
+| DB           | **PostgreSQL 18.7** + `pg_trgm`                                        | Busca por substring com índice GIN, suficiente single-user. |
+| Object store | **RustFS 1.1.0** (S3 SDK, imagem presa por digest)                | Pin por digest imutável, sem seguir tags móveis. Backup/screenshots/uploads vivem fora do Postgres; bucket único, prefixos `screenshots/`/`images/`. |
 | Migrations   | `golang-migrate` (`000NNN_*.up/down.sql`)                            | Reversível por padrão; mesma convenção compartilhada. |
 | Workers      | Goroutine pools in-process (preview, changecheck) + buffered channels | Zero dependência operacional (sem Redis/queue). |
 | Web Push     | `github.com/SherClockHolmes/webpush-go v1.4.0` + VAPID auto-gen      | RFC 8030. VAPID key persistida em `/data/vapid.json` (volume `foldex-data`), 0o600. |
 | Imagem       | `golang.org/x/image` + stdlib decoders (pure Go, sem CGO)            | Re-encode JPEG q82 + downscale Catmull-Rom + decode-bomb guard 50 MP + orçamento de memória de decode (`internal/imageopt`). |
 | Headless     | `github.com/go-rod/rod v0.116` (Chromium)                            | Screenshot fallback quando o site não tem `og:image`. BrowserContext isolado + proxy de egress estrito por captura. |
-| Testes Go    | `testify` (unit) + `testcontainers-go v0.44` (integration, build tag)| Suite real contra Postgres efêmero; gate ≥85% (ver `CLAUDE.md`). |
-| SPA          | **Vite 8 + React 19.2 + TypeScript 7 + MUI 9**                        | MUI só pra `createTheme`/`ThemeProvider`; visual vive em `web/src/styles/foldex.css` (CSS handoff). Bundle ~80 kB. |
+| Testes Go    | `testify` (unit) + `testcontainers-go v0.45` (integration, build tag)| Suite real contra Postgres efêmero; gate ≥85% (ver `CLAUDE.md`). |
+| SPA          | **Vite 8 + React 19.3 + TypeScript 7.1 + MUI 9.6**                        | MUI só pra `createTheme`/`ThemeProvider`; visual vive em `web/src/styles/foldex.css` (CSS handoff). Bundle ~80 kB. |
 | Server state | **TanStack Query 5**                                                  | Cache + invalidação por mutation + optimistic updates. |
-| i18n         | **react-i18next 17** + i18next 26 (en/pt/es)                          | Locale picker no topbar persiste em `localStorage["foldex.locale"]`. Plurais via `_one`/`_other`. |
-| PWA          | **vite-plugin-pwa 1.3** com `strategies: 'injectManifest'`            | SW hand-rolled em `web/src/sw.ts` (Cache API + push/notificationclick listeners). Workbox só injeta `__WB_MANIFEST` no build. |
-| Testes web   | **Vitest 5** + `@testing-library/react 16` + jsdom 30                 | Mesmo gate ≥85% (`vitest.config.ts`). `undici` 8.12.3 is pinned (direct + override). |
+| i18n         | **react-i18next 18** + i18next 27 (en/pt/es)                          | Locale picker no topbar persiste em `localStorage["foldex.locale"]`. Plurais via `_one`/`_other`. |
+| PWA          | **vite-plugin-pwa 2.0** com `strategies: 'injectManifest'`            | SW hand-rolled em `web/src/sw.ts` (Cache API + push/notificationclick listeners). Workbox só injeta `__WB_MANIFEST` no build. |
+| Testes web   | **Vitest 5** + `@testing-library/react 16` + jsdom 31                 | Mesmo gate ≥85% (`vitest.config.ts`). `undici` 8.14.1 is pinned (direct + override). |
 | Extension    | Vanilla MV3 (sem bundler)                                            | Popup tem ~80 LoC. Sem build = "load unpacked" direto. |
-| Node runtime | **bun 1.4** (oven/bun:1.4-alpine)                                    | Bate com Vite 8 / Vitest 5 e resolve melhor packages platform-specific que npm em mirror privado. |
+| Node runtime | **bun 1.5** (oven/bun:1.5-alpine)                                    | Bate com Vite 8 / Vitest 5 e resolve melhor packages platform-specific que npm em mirror privado. |
 
 ## Data model (estado atual, após 34 migrations)
 
@@ -508,8 +508,8 @@ Após publicar a URL nova, cada fluxo remove a imagem local anteriormente refere
 ## Portas, hostnames e deploy local
 
 - **Backend:** `127.0.0.1:9089` no host, `9089` no container. Lê `BACKEND_PORT` do env.
-- **Web (nginx servindo bundle Vite):** `127.0.0.1:9088 → nginx:8080` no container (HTTP) / `127.0.0.1:9444 → nginx:8443` (HTTPS). Roda como user `nginx` non-root — ports internos >1024 por isso. Proxa `/api` e `/go` pro `backend:9089` na rede `foldex`.
-- **Postgres:** o `docker-compose.db.yml` traz `foldex-db` (postgres:18.2-alpine) na rede `foldex` **sem publicar porta no host** por default (evita conflito com outras instâncias). Pra reusar um Postgres já rodando no host (ex: `postgres18`), setar `POSTGRES_HOST=localhost` em `.env` — o container backend resolve `localhost` pro host real via `extra_hosts`.
+- **Web (nginx estável do Alpine 3.25 servindo o bundle Vite):** `127.0.0.1:9088 → nginx:8080` no container (HTTP) / `127.0.0.1:9444 → nginx:8443` (HTTPS). Roda como user `nginx` non-root — ports internos >1024 por isso. Proxa `/api` e `/go` pro `backend:9089` na rede `foldex`.
+- **Postgres:** o `docker-compose.db.yml` traz `foldex-db` (postgres:18.7-alpine) na rede `foldex` **sem publicar porta no host** por default (evita conflito com outras instâncias). Pra reusar um Postgres já rodando no host (ex: `postgres18`), setar `POSTGRES_HOST=localhost` em `.env` — o container backend resolve `localhost` pro host real via `extra_hosts`.
 - **Network compose:** rede `foldex` externa (nomeada), pra que apps e db sejam composes separados.
 
 ## Variáveis de ambiente
@@ -1507,7 +1507,7 @@ O backup per-user (ADR-20) é um recurso de produto e deliberadamente não resta
 instância: exclui todo material de auth (INV-105). O disaster recovery operacional é um
 quarto binário, `cmd/backup-agent`, rodando como serviço opcional do compose
 (`COMPOSE_PROFILES=backup`, modelo do `mailer`: mesma imagem-repositório, entrypoint
-próprio, off por default), com imagem derivada de `postgres:18.6-alpine` — o que dá
+próprio, off por default), com imagem derivada de `postgres:18.7-alpine` — o que dá
 `pg_dump`/`initdb`/`postgres` version-matched sem docker-in-docker.
 
 - **Quatro jobs agendados**: `dump` (pg_dump -Fc do banco inteiro → cifrado com age →

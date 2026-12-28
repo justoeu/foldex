@@ -73,7 +73,7 @@ def psql(env, host, port, user, dbname, mode, sql: str) -> str:
         network = os.environ.get("FOLDEX_K6_NETWORK", "")
         if not network:
             fail("não achei a rede do backend para alcançar o Postgres")
-        image = os.environ.get("FOLDEX_K6_PSQL_IMAGE", "postgres:18.6-alpine")
+        image = os.environ.get("FOLDEX_K6_PSQL_IMAGE", "postgres:18.7-alpine")
         cmd = [
             "docker", "run", "--rm", "--network", network,
             "--add-host", "host.docker.internal:host-gateway",

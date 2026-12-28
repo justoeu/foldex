@@ -9,7 +9,7 @@ x-logging: &default-logging
 
 services:
   db:
-    image: postgres:18.6-alpine
+    image: postgres:18.7-alpine
     container_name: foldex-db
     restart: unless-stopped
     logging: *default-logging
@@ -56,7 +56,7 @@ services:
   # it authenticates as the app user provisioned by rustfs-init.
   rustfs:
     # Pin the GA release by digest instead of following mutable channels.
-    image: rustfs/rustfs:1.0.5@sha256:b81d16a90ee25bd9511280127ca1471788c6e874cf0f0da759645f46b2dc1d74
+    image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
     container_name: foldex-rustfs
     restart: unless-stopped
     logging: *default-logging

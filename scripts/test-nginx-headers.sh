@@ -22,9 +22,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# Digest-pinned: CLAUDE.md §4 requires it of every CI image, and nginx's header
-# inheritance is exactly the kind of behaviour a silent tag swap could change.
-IMAGE=nginx:1.31-alpine@sha256:db35bfc6b2951e7f8a72db5db120288c127ffaeeb4a6d4b95a26fead017d5913
+# Exercise the same nginx package and realip module as the shipped proxy.
+IMAGE=$(docker build -q --target proxy "$ROOT/web")
 # Per-process name and kernel-assigned ports: a fixed name let one run's cleanup
 # destroy a concurrent run's container, and the pre-push gate means developers
 # run this beside `make up`.
@@ -66,10 +65,8 @@ if ! grep -q "$PUBLIC_HOST" "$TMP/conf.d/default.conf"; then
   exit 1
 fi
 
-# nginx.main.conf includes the client-IP file this script writes at start; run
-# the shipped one, with no environment, exactly as the image does.
-cp "$ROOT/web/entrypoint-client-ip.sh" "$TMP/35-foldex-client-ip.sh"
-chmod 755 "$TMP/35-foldex-client-ip.sh"
+# The unprivileged proxy needs to read the disposable TLS fixture.
+chmod a+r "$TMP/certs/key.pem"
 
 # `backend` must RESOLVE or nginx refuses to start — proxy_pass with a literal
 # hostname resolves once at boot. Pointing it at loopback with nothing listening
@@ -81,7 +78,6 @@ docker run --rm -d --name "$NAME" -p 127.0.0.1:0:8443 -p 127.0.0.1:0:8080 \
   -v "$TMP/conf.d/default.conf:/etc/nginx/conf.d/default.conf:ro" \
   -v "$TMP/html:/usr/share/nginx/html:ro" \
   -v "$TMP/certs:/etc/nginx/certs:ro" \
-  -v "$TMP/35-foldex-client-ip.sh:/docker-entrypoint.d/35-foldex-client-ip.sh:ro" \
   "$IMAGE" >/dev/null
 
 TLS_PORT=$(docker port "$NAME" 8443 | head -1 | sed 's/.*://')
@@ -130,11 +126,24 @@ check_headers() {
     grep -q "^$h:" <<<"$headers" || { note "$path is missing $h"; continue; }
     grep -q "^$h:.*$exp" <<<"$headers" || note "$path has $h but not '$exp' — present and useless"
   done
+  # Reuse the complete response. Piping into grep -q can give the writer
+  # SIGPIPE after a match and turn a valid header into a failure under pipefail.
+  case "$path" in
+    /|/index.html|/sw.js|/registerSW.js)
+      grep -Eq '^cache-control: no-cache, no-store, must-revalidate[[:space:]]*$' <<<"$headers" \
+        || note "$path must carry the full no-store Cache-Control"
+      ;;
+    /assets/app.js)
+      if grep -q '^cache-control:' <<<"$headers"; then
+        note "$path should keep default caching, not a Cache-Control"
+      fi
+      ;;
+  esac
   # The one CSP property CLAUDE.md §4 states outright.
   if grep -q "^content-security-policy:" <<<"$headers"; then
     grep -qE "^content-security-policy:.*script-src 'self'[;,]" <<<"$headers" \
       || note "$path: script-src is not exactly 'self'"
-    if grep -oE "script-src[^;]*" <<<"$headers" | grep -q "unsafe-"; then
+    if grep -Eq 'script-src[^;]*unsafe-' <<<"$headers"; then
       note "$path: script-src allows unsafe- — style-src is the ONLY place that may"
     fi
   fi
@@ -151,20 +160,6 @@ done
 # Assert the 502 really happened, or the loop above proved nothing about errors.
 code=$(curl -sk -o /dev/null -w '%{http_code}' "$BASE/api/anything" 2>/dev/null || echo 000)
 [[ $code == 502 ]] || note "/api/anything answered $code, expected 502 — the non-2xx coverage above is vacuous"
-
-# The map's own job. Exact value, not a substring: `no-store` alone would pass a
-# looser check while the documented three-token value quietly shrank.
-for p in / /index.html /sw.js /registerSW.js; do
-  curl -sk -D - -o /dev/null "$BASE$p" 2>/dev/null | tr 'A-Z' 'a-z' \
-    | grep -q '^cache-control: no-cache, no-store, must-revalidate' \
-    || note "$p must carry the full no-store Cache-Control"
-done
-# A revisioned asset must NOT be pinned — the empty map value is what leaves
-# default caching alone.
-if curl -sk -D - -o /dev/null "$BASE/assets/app.js" 2>/dev/null | tr 'A-Z' 'a-z' \
-   | grep -q '^cache-control:'; then
-  note "/assets/app.js should keep default caching, not a Cache-Control"
-fi
 
 # The :8080 redirect must target the BAKED host, never the request's. The
 # config's own comment forbids the request-derived host variables (host-header

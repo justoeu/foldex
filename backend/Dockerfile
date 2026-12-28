@@ -1,7 +1,5 @@
 # syntax=docker/dockerfile:1
-# Base tags are minor-pinned (golang:1.27-alpine, alpine:3.24). Digest pins are
-# refreshed on intentional base upgrades via `docker buildx imagetools inspect`.
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
 # Cross-compile target arch comes from buildkit via $TARGETARCH (set when the
 # build runs with `--platform linux/arm64` or `linux/amd64`). Hardcoding
@@ -21,14 +19,14 @@ RUN GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /out/foldex-backup-agent ./c
 
 # One-shot init image: create app IAM user + bucket-scoped policy on RustFS.
 # Used by docker-compose.services.yml `rustfs-init` (target: rustfs-bootstrap).
-FROM alpine:3.24 AS rustfs-bootstrap
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS rustfs-bootstrap
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates \
     && addgroup -S bootstrap && adduser -S -G bootstrap -H bootstrap
 COPY --from=build /out/rustfs-bootstrap /rustfs-bootstrap
 USER bootstrap:bootstrap
 ENTRYPOINT ["/rustfs-bootstrap"]
 
-# Operational backup agent (ADR-43). Derives from postgres:18.6-alpine, NOT
+# Operational backup agent (ADR-43). Derives from postgres:18.7-alpine, NOT
 # from the backend image: the drill needs initdb/pg_ctl/postgres — a whole
 # ephemeral server — and postgresql*-client packages ship only the clients.
 # The base also keeps pg_dump version-matched with foldex-db; bump this pin in
@@ -36,7 +34,10 @@ ENTRYPOINT ["/rustfs-bootstrap"]
 # (docs/STACK.md tracks all four). Published as an extra tag of the SAME
 # repository (justoeu/foldex-backend:<ver>-backup-agent) — same reasoning as
 # the mailer: a third Docker Hub repository is worse than a second tag.
-FROM postgres:18.7-alpine AS backup-agent
+FROM postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 AS backup-agent
+# The agent runs directly as postgres. The upstream privilege dropper is
+# unused and embeds a separate Go runtime outside our toolchain.
+RUN apk upgrade --no-cache && rm /usr/local/bin/gosu
 # Accepted wart: the postgres base declares VOLUME for its data dir, so each
 # recreate of this container leaves an unused anonymous volume behind (the
 # agent never runs the bundled server outside the drill's /tmp cluster).
@@ -51,7 +52,7 @@ ENTRYPOINT ["/foldex-backup-agent"]
 
 # Use alpine as the final image so we can install chromium for go-rod.
 # distroless/static does not include the necessary system libs.
-FROM alpine:3.24
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # `apk upgrade` before `apk add` closes HIGH/CRITICAL CVEs that ship with the
 # base alpine packages (musl, libssl, etc.) between alpine minor releases.
 # Same pattern as web/Dockerfile.

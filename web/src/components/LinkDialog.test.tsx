@@ -21,6 +21,9 @@ beforeEach(() => {
   state = freshState()
   state.tags.push({ id: 1, name: 'jira', color: '#1f6feb', icon: null })
   installAxiosMock(state)
+  // Vitest cannot extract the bytes of jsdom 31 Files for native blob URLs.
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview')
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
   // Tests must NOT inherit cached metadata from a previous case — without
   // this reset, AUTO-FILL tests that share the same URL string would
   // silently get a cache hit and skip the mock route entirely.
@@ -573,8 +576,6 @@ describe('LinkDialog', () => {
   })
 
   it('stages an image file via the hidden input and uploads on create', async () => {
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview')
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
     const onClose = vi.fn()
     renderWithProviders(<LinkDialog open link={null} onClose={onClose} />)
     const user = userEvent.setup()
@@ -600,7 +601,6 @@ describe('LinkDialog', () => {
 
   it('accepts a dropped image file on the upload zone', async () => {
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:drop')
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
     renderWithProviders(<LinkDialog open link={null} onClose={vi.fn()} />)
     const zone = document.querySelector('.fx-img-upload-zone') as HTMLElement
     const file = new File(['x'], 'a.png', { type: 'image/png' })
@@ -822,7 +822,8 @@ describe('LinkDialog', () => {
   // upload zone. Opening on the URL field would drop the reader into the form
   // they did not ask for, with the panel they came for below the fold on a
   // narrow viewport (INV-165).
-  it('lands focus on the image upload zone when opened with focus="image"', async () => {
+  it('lands focus on the image upload zone when opened with focus="image"', () => {
+    vi.useFakeTimers()
     const link = {
       id: 42, url: 'https://example.test', title: 'No image', slug: 'no-image',
       description: '', favicon_url: null, og_image_url: null, click_count: 0,
@@ -831,15 +832,16 @@ describe('LinkDialog', () => {
     state.links.push(link)
     renderWithProviders(<LinkDialog open link={link} focus="image" onClose={vi.fn()} />)
 
-    const zone = await screen.findByRole('button', { name: /drop or click to add image/i })
-    await waitFor(() => expect(zone).toHaveFocus())
+    act(() => vi.advanceTimersToNextFrame())
+    const zone = screen.getByRole('button', { name: /drop or click to add image/i })
+    expect(zone).toHaveFocus()
   })
 
-  it('keeps focus on the URL field when no focus is asked for', async () => {
+  it('keeps focus on the URL field when no focus is asked for', () => {
+    vi.useFakeTimers()
     renderWithProviders(<LinkDialog open link={null} onClose={vi.fn()} />)
-    await waitFor(() => {
-      expect(screen.getByRole('textbox', { name: /^URL$/i })).toHaveFocus()
-    })
+    act(() => vi.advanceTimersToNextFrame())
+    expect(screen.getByRole('textbox', { name: /^URL$/i })).toHaveFocus()
   })
 
   // Making the zone the dialog's focus target exposed that it was mouse-only:
@@ -888,8 +890,8 @@ describe('LinkDialog', () => {
 
     // Never resolves: the assertion is about the window BETWEEN start and
     // finish, which any settling promise would close before we can look.
-    const realPost = http.post
-    const post = vi.spyOn(http, 'post').mockImplementation(((url: string, ...rest: never[]) =>
+    const realPost = vi.mocked(http.post).getMockImplementation()!
+    const post = vi.mocked(http.post).mockImplementation(((url: string, ...rest: never[]) =>
       String(url).endsWith('/image')
         ? new Promise(() => {})
         : realPost(url, ...rest)) as typeof http.post)
