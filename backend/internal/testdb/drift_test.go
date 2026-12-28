@@ -25,7 +25,7 @@ import (
 var composePostgresImage = regexp.MustCompile(`(?m)^\s*image:\s*(postgres:\S+)`)
 
 // TestPostgresImageMatchesCompose fails if the test-container image drifts from
-// the image pinned in the compose files — the exact silent mismatch that let
+// the image pinned in Compose and the backup agent — the exact silent mismatch that let
 // the suite run on PG16 while prod (compose) ran PG18. Pure file read, no
 // container; cheap enough to ride along the integration suite.
 func TestPostgresImageMatchesCompose(t *testing.T) {
@@ -46,6 +46,14 @@ func TestPostgresImageMatchesCompose(t *testing.T) {
 			t.Errorf("%s pins %q but testdb.pgImage is %q — bump them together (CLAUDE.md §1)", name, got, pgImage)
 		}
 	}
+
+	// A newer pg_dump can emit a dump our restore drill cannot replay.
+	dockerfile, err := os.ReadFile(filepath.Join(root, "backend", "Dockerfile"))
+	require.NoError(t, err)
+	agent := regexp.MustCompile(`(?im)^FROM[ \t]+(postgres:[^@\s]+)@sha256:[a-f0-9]{64}[ \t]+AS[ \t]+backup-agent$`)
+	match := agent.FindSubmatch(dockerfile)
+	require.NotNil(t, match, "backup-agent must pin a PostgreSQL release by digest")
+	require.Equal(t, pgImage, string(match[1]), "backup-agent and database must use matching PostgreSQL versions")
 }
 
 // TestResetCoversEveryTable fails when a migration adds a table that Reset does

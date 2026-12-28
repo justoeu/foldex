@@ -185,11 +185,11 @@ describe('CreateUserDialog — generated password', () => {
     // The fallback is stated in the code and was unlocked: swapping the gate to
     // `!policy.data` left Generate permanently dead on any instance whose
     // policy fetch fails, with the whole suite green.
-    const real = http.get.bind(http)
-    vi.spyOn(http, 'get').mockImplementation((async (url: string, ...rest: unknown[]) => {
+    const real = vi.mocked(http.get).getMockImplementation()!
+    vi.mocked(http.get).mockImplementation(async (url, config) => {
       if (url.startsWith('/api/admin/policy')) throw new Error('boom')
-      return (real as never as (...a: unknown[]) => unknown)(url, ...rest)
-    }) as never)
+      return real(url, config)
+    })
 
     const user = userEvent.setup()
     renderWithProviders(<CreateUserDialog onClose={vi.fn()} />)

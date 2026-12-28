@@ -1,10 +1,10 @@
+import type { Translate } from '../i18n/translate'
+
 // Light-weight relative time formatter. The Topbar's clock-icon tooltips
 // and the "update detected ago" badge both want short copy like "2h ago" /
 // "há 3d" / "hace 5 sem", so a small helper hand-rolled against the
 // i18n key set we already maintain beats pulling in date-fns.
-type TFunc = (key: string, opts?: Record<string, unknown>) => string
-
-export function relativeTime(isoOrDate: string | Date, t: TFunc): string {
+export function relativeTime(isoOrDate: string | Date, t: Translate): string {
   return relativeTimeShort(isoOrDate, t)
 }
 
@@ -20,7 +20,7 @@ function secondsSince(then: Date): number {
  * helpers with the short form so the two can never disagree about what
  * "recent" means.
  */
-export function relativeTimeLong(isoOrDate: string | Date, t: TFunc): string {
+export function relativeTimeLong(isoOrDate: string | Date, t: Translate): string {
   const then = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate
   if (Number.isNaN(then.getTime())) return ''
   const sec = secondsSince(then)
@@ -34,7 +34,7 @@ export function relativeTimeLong(isoOrDate: string | Date, t: TFunc): string {
   return formatLocalYMD(then)
 }
 
-function relativeTimeShort(isoOrDate: string | Date, t: TFunc): string {
+function relativeTimeShort(isoOrDate: string | Date, t: Translate): string {
   const then = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate
   if (Number.isNaN(then.getTime())) return ''
   const sec = secondsSince(then)
@@ -82,7 +82,7 @@ const intervalMs: Record<CheckInterval, number> = {
 export function nextCheckPreview(
   interval: CheckInterval | null | undefined,
   lastCheckedAt: string | null | undefined,
-  t: (key: string, opts?: Record<string, unknown>) => string,
+  t: Translate,
   now: Date = new Date(),
 ): string {
   if (!interval) return ''

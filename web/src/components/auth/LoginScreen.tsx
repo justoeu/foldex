@@ -1,3 +1,4 @@
+import type { Translate } from '../../i18n/translate'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { login } from '../../api/auth'
@@ -168,7 +169,7 @@ export function LoginScreen({ onForgotPassword }: Readonly<{ onForgotPassword?: 
  * back exactly the account-enumeration oracle the backend spends a dummy bcrypt
  * hash and a 250 ms duration floor to remove.
  */
-function messageFor(err: unknown, t: (k: string, o?: Record<string, unknown>) => string): string {
+function messageFor(err: unknown, t: Translate): string {
   const code = apiErrorCode(err)
   if (code === 'too_many_attempts') return t('auth_errors.too_many_attempts')
   if (code === 'invalid_credentials') return t('auth_errors.invalid_credentials')
@@ -187,7 +188,7 @@ function messageFor(err: unknown, t: (k: string, o?: Record<string, unknown>) =>
  */
 function oauthErrorMessage(
   code: string | undefined,
-  t: (k: string, o?: Record<string, unknown>) => string,
+  t: Translate,
 ): string {
   switch (code) {
     case undefined:

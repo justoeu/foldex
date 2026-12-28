@@ -22,9 +22,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# Digest-pinned: CLAUDE.md §4 requires it of every CI image, and nginx's header
-# inheritance is exactly the kind of behaviour a silent tag swap could change.
-IMAGE=nginx:1.31-alpine@sha256:db35bfc6b2951e7f8a72db5db120288c127ffaeeb4a6d4b95a26fead017d5913
+# Exercise the same nginx package and realip module as the shipped proxy.
+IMAGE=$(docker build -q --target proxy "$ROOT/web")
 # Per-process name and kernel-assigned ports: a fixed name let one run's cleanup
 # destroy a concurrent run's container, and the pre-push gate means developers
 # run this beside `make up`.
@@ -66,10 +65,8 @@ if ! grep -q "$PUBLIC_HOST" "$TMP/conf.d/default.conf"; then
   exit 1
 fi
 
-# nginx.main.conf includes the client-IP file this script writes at start; run
-# the shipped one, with no environment, exactly as the image does.
-cp "$ROOT/web/entrypoint-client-ip.sh" "$TMP/35-foldex-client-ip.sh"
-chmod 755 "$TMP/35-foldex-client-ip.sh"
+# The unprivileged proxy needs to read the disposable TLS fixture.
+chmod a+r "$TMP/certs/key.pem"
 
 # `backend` must RESOLVE or nginx refuses to start — proxy_pass with a literal
 # hostname resolves once at boot. Pointing it at loopback with nothing listening
@@ -81,7 +78,6 @@ docker run --rm -d --name "$NAME" -p 127.0.0.1:0:8443 -p 127.0.0.1:0:8080 \
   -v "$TMP/conf.d/default.conf:/etc/nginx/conf.d/default.conf:ro" \
   -v "$TMP/html:/usr/share/nginx/html:ro" \
   -v "$TMP/certs:/etc/nginx/certs:ro" \
-  -v "$TMP/35-foldex-client-ip.sh:/docker-entrypoint.d/35-foldex-client-ip.sh:ro" \
   "$IMAGE" >/dev/null
 
 TLS_PORT=$(docker port "$NAME" 8443 | head -1 | sed 's/.*://')

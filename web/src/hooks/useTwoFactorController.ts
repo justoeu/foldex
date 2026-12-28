@@ -1,3 +1,4 @@
+import type { Translate } from '../i18n/translate'
 import { useReducer } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -206,7 +207,7 @@ function lastFactorGoing(status: { totp_enabled: boolean; email_enabled: boolean
 
 function messageFor(
   error: unknown,
-  t: (key: string, options?: Record<string, unknown>) => string,
+  t: Translate,
 ): string {
   switch (apiErrorCode(error)) {
     case 'invalid_credentials':
